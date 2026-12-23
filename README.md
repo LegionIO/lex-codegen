@@ -133,6 +133,22 @@ puts spec_gen.generate_helper_spec(
 )
 ```
 
+### Request code for a reviewed gap
+
+The optional `Runners::FromGap` model operations use the host's native
+`llm_chat` helper from `legion-llm` 0.16.61 or later. Each request logs
+`action=gaia_llm_call` and leaves provider and model selection to the host.
+The host can start the LLM after loading Codegen. Older or stopped hosts
+return `reason: :llm_unavailable`. Scaffolding, templates and validation still
+work without the optional LLM.
+
+`implement_stub(file_path:, context:)` reads an eligible Ruby file under
+the configured runner output directory and returns the candidate in
+`result[:code]`. It leaves the source file intact for the caller's review.
+`generate_runner_method(gap:)` retains the runner and companion spec paths
+in its result. Empty model output returns `reason: :llm_empty_response`
+before either file is written.
+
 ## Available Templates
 
 | Template | Generates |

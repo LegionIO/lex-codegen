@@ -1,10 +1,14 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Codegen
       module Helpers
         class SpecGenerator
+          include Legion::Logging::Helper
+
           def initialize
             # no state needed
           end
@@ -41,7 +45,8 @@ module Legion
             "#{lines.join("\n")}\n"
           end
 
-          def generate_client_spec(module_name:, runner_name: nil, methods: []) # rubocop:disable Lint/UnusedMethodArgument
+          def generate_client_spec(module_name:, runner_name: nil, methods: [])
+            log.debug "operation=generate_client_spec module=#{module_name} runner=#{runner_name}" if runner_name
             lines = [
               '# frozen_string_literal: true',
               '',

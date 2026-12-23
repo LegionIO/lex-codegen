@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.14] - 2026-12-23
+
+### Fixed
+- Submit the complete gap or stub prompt through the optional host's native `llm_chat` helper. Read canonical message content and legacy content replies in one call.
+- Reject blank replies before writing files. Preserve the existing file checks and leave stub changes to the caller after review.
+- Record model attempts and operational exceptions with the Legion logging helpers. Programming errors now reach the caller.
+
+### Changed
+- Require `legion-logging` 1.5.0 or later for tagged logging and exception handling. Model operations use `legion-llm` 0.16.61 or later when available. Non-model operations retain a standalone bundle.
+- Include the supplied category and runner name in scaffold and spec logs while preserving both keywords.
+
 ## [0.2.13] - 2026-03-30
 
 ### Changed
