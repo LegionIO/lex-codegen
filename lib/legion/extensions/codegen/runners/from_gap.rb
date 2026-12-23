@@ -65,7 +65,7 @@ module Legion
             code = response_content(response: response)
             return { success: false, reason: :llm_empty_response } unless code
 
-            spec_code = generate_companion_spec(gap, code)
+            spec_code = generate_companion_spec
             file_path = write_generated_file(generation_id, code)
             spec_path = write_generated_file("#{generation_id}_spec", spec_code)
 
@@ -201,14 +201,12 @@ module Legion
             PROMPT
           end
 
-          def generate_companion_spec(gap, _code)
+          def generate_companion_spec
             <<~SPEC
               # frozen_string_literal: true
 
-              RSpec.describe 'Generated handler for #{gap[:intent]}' do
-                it 'is defined' do
-                  expect(true).to be true
-                end
+              RSpec.describe 'Generated handler' do
+                it 'needs a reviewed example with an input and expected result'
               end
             SPEC
           end

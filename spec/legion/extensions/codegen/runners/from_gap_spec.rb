@@ -106,6 +106,19 @@ RSpec.describe Legion::Extensions::Codegen::Runners::FromGap do
         expect(runner.generate(gap: gap)).to include(success: true, code: 'candidate')
       end
 
+      it 'leaves the companion pending until a reviewer supplies a behavioral example' do
+        result = runner.generate_runner_method(gap: gap.merge(intent: "count a team's requests"))
+        expect(result.fetch(:spec_code)).to eq(<<~RUBY)
+          # frozen_string_literal: true
+
+          RSpec.describe 'Generated handler' do
+            it 'needs a reviewed example with an input and expected result'
+          end
+        RUBY
+        expect(runner).to have_received(:write_generated_file).with("#{result[:generation_id]}_spec", result[:spec_code])
+        expect(chat).to have_received(:call).once
+      end
+
       it 'does not write an empty proposal' do
         allow(chat).to receive(:call).and_return({ message: { content: ' ' } })
         expect(runner.generate_runner_method(gap: gap)).to include(success: false, reason: :llm_empty_response)

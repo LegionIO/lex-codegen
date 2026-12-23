@@ -3,6 +3,14 @@
 RSpec.describe Legion::Extensions::Codegen::Helpers::TemplateEngine do
   subject(:engine) { described_class.new }
 
+  describe '.keyword_parameters' do
+    it 'uses keywords for bare names, retains defaults and forwards extra arguments only once' do
+      params = ['name', 'score: 0', 'details:', '**opts']
+      expect(described_class.keyword_parameters(params: params)).to eq(['name:', 'score: 0', 'details:'])
+      expect(described_class.keyword_parameters(params: nil)).to eq([])
+    end
+  end
+
   describe '#render' do
     it 'renders a known template type' do
       result = engine.render(:gemfile)
@@ -19,7 +27,7 @@ RSpec.describe Legion::Extensions::Codegen::Helpers::TemplateEngine do
     it 'renders rubocop template with ruby version' do
       result = engine.render(:rubocop, ruby_version: '3.4')
       expect(result).to include('3.4')
-      expect(result).to include('LineLength')
+      expect(result).to include('rubocop-legion: config/lex.yml')
     end
 
     it 'raises ArgumentError for unknown template type' do

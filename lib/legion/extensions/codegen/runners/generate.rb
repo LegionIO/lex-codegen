@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/codegen/helpers/file_writer'
+require 'legion/extensions/codegen/helpers/spec_generator'
+require 'legion/extensions/codegen/helpers/template_engine'
 
 module Legion
   module Extensions
@@ -12,7 +15,7 @@ module Legion
 
           def scaffold_extension(name:, module_name:, description:, category: :cognition,
                                  helpers: [], runner_methods: [], base_path: nil, **)
-            base_path ||= ::Dir.pwd
+            base_path ||= @base_path || ::Dir.pwd
             ext_path   = ::File.join(base_path, "lex-#{name}")
             gem_name   = "lex-#{name}"
             underscored = name.to_s.tr('-', '_')
@@ -115,9 +118,9 @@ module Legion
           def generate_helper_stub(module_name, helper_name, methods)
             helper_class = helper_name.split('_').map(&:capitalize).join
             method_lines = methods.map do |m|
-              params = Array(m[:params])
-              param_str = params.empty? ? '**' : "#{params.join(', ')}, **"
-              "          def #{m[:name]}(#{param_str})\n            { success: true }\n          end"
+              params = Legion::Extensions::Codegen::Helpers::TemplateEngine.keyword_parameters(params: m[:params])
+              param_str = [*params, '**'].join(', ')
+              "          def #{m[:name]}(#{param_str})\n            raise NotImplementedError, 'Implement #{m[:name]} before registration'\n          end"
             end.join("\n\n")
 
             <<~RUBY

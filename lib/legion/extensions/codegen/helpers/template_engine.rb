@@ -1,21 +1,33 @@
 # frozen_string_literal: true
 
 require 'erb'
+require 'legion/extensions/codegen/helpers/constants'
 
 module Legion
   module Extensions
     module Codegen
       module Helpers
         class TemplateEngine
+          # Growth proposals can supply bare argument names. The host invokes
+          # generated methods with keywords and forwards extra task metadata.
+          def self.keyword_parameters(params:, **)
+            Array(params).filter_map do |parameter|
+              text = parameter.to_s.strip
+              next if text.start_with?('*')
+
+              text.match?(/\A[a-z_]\w*\z/) ? "#{text}:" : text
+            end
+          end
+
           def initialize
             # no state needed
           end
 
           def render(template_type, variables = {})
             key = template_type.to_sym
-            raise ArgumentError, "Unknown template type: #{template_type}" unless Constants::TEMPLATE_MAP.key?(key)
+            raise ArgumentError, "Unknown template type: #{template_type}" unless Legion::Extensions::Codegen::Helpers::Constants::TEMPLATE_MAP.key?(key)
 
-            render_string(Constants::TEMPLATE_MAP[key], variables)
+            render_string(Legion::Extensions::Codegen::Helpers::Constants::TEMPLATE_MAP[key], variables)
           end
 
           def render_string(template_string, variables = {})

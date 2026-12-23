@@ -6,11 +6,15 @@
 - Submit the complete gap or stub prompt through the optional host's native `llm_chat` helper. Read canonical message content and legacy content replies in one call.
 - Reject blank replies before writing files. Preserve the existing file checks and leave stub changes to the caller after review.
 - Record model attempts and operational exceptions with the Legion logging helpers. Programming errors now reach the caller.
+- Honor the client output directory and require only scaffold files that exist. Load native logging for standalone runners and align generated keyword arguments with their specs.
+- Preserve quotes in gem descriptions. Validate entry points, local imports and gemspec assignments without loading proposed Ruby code.
 
 ### Changed
 - Require `legion-logging` 1.5.0 or later for tagged logging and exception handling. Model operations use `legion-llm` 0.16.61 or later when available. Non-model operations retain a standalone bundle.
 - Include the supplied category and runner name in scaffold and spec logs while preserving both keywords.
 - Resolve model output under MCP's registered `codegen.self_generate.runner_method.output_dir`, including home-relative paths. Standalone templates and validation do not load MCP.
+- Generate a pending companion example for a gap until a reviewer supplies a behavioral check. New scaffold methods raise `NotImplementedError` and the generated suite exercises them.
+- Scaffolds use the shared LEX RuboCop configuration, generic author details and the native `legion-logging` dependency.
 
 ## [0.2.13] - 2026-03-30
 

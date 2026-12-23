@@ -38,10 +38,20 @@ result = client.scaffold_extension(
 
 result[:success]        # => true
 result[:path]           # => '/path/to/output/lex-myextension'
-result[:files_created]  # => 15
+result[:files_created]  # => 18
 ```
 
 This writes a fully structured gem including gemspec, Gemfile, .rubocop.yml, GitHub Actions CI workflow, .rspec, .gitignore, LICENSE, version.rb, entry point, client, helpers, runners, and RSpec files for all of the above.
+
+The client uses its configured `base_path` unless you supply a path on the
+call. Bare parameter names become required keywords. A parameter such as
+`verbose: false` keeps its default. The generated methods also accept extra
+job metadata.
+
+Scaffold success means the files were written. New runner and helper methods
+raise `NotImplementedError` until implemented. Their specs exercise the
+methods, so an untouched stub fails. Replace sample arguments and add an
+expected result for the behavior being reviewed.
 
 ### Generate a single file
 
@@ -110,6 +120,13 @@ validator.validate_gemspec(path: '/path/to/lex-myextension')
 # => { valid: true, issues: [], path: '/path/to/lex-myextension/lex-myextension.gemspec' }
 ```
 
+These checks are static. Codegen matches the entry point and version to the
+gem and checks literal imports of its own files. Ruby's Prism parser reads
+the gemspec for field assignments and MFA metadata without executing it.
+The RuboCop check recognizes the shared `rubocop-legion` configuration and
+legacy inline settings. Mind Growth separately checks review, executed
+examples and lint before registration.
+
 ### Generate spec files directly
 
 ```ruby
@@ -146,8 +163,9 @@ work without the optional LLM.
 MCP's `codegen.self_generate.runner_method.output_dir` and returns the candidate in
 `result[:code]`. It leaves the source file intact for the caller's review.
 `generate_runner_method(gap:)` retains the runner and companion spec paths
-in its result. Empty model output returns `reason: :llm_empty_response`
-before either file is written.
+in its result. The companion is one pending RSpec example until a reviewer
+provides an input and an expected result. Empty model output returns
+`reason: :llm_empty_response` before either file is written.
 
 ## Available Templates
 
@@ -162,7 +180,7 @@ before either file is written.
 | `license` | `LICENSE` (MIT) |
 | `version` | `lib/legion/extensions/<name>/version.rb` |
 | `entry_point` | `lib/legion/extensions/<name>.rb` |
-| `spec_helper` | `spec/spec_helper.rb` with Legion::Logging stub |
+| `spec_helper` | `spec/spec_helper.rb` loading the generated extension |
 | `runner` | One runner module with stubbed methods |
 | `client` | `Client` class including runner modules |
 
@@ -172,16 +190,17 @@ before either file is written.
 |---------|---------|
 | Ruby version | `3.4` |
 | License | `MIT` |
-| Author | `Esity` |
-| Email | `matthewdiverson@gmail.com` |
+| Author | `LegionIO contributors` |
+| Email | `contributors@example.com` |
 | Gem version | `0.1.0` |
 
 ## Development
 
 ```bash
 bundle install
-bundle exec rspec
-bundle exec rubocop
+mkdir -p tmp
+bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt
+bundle exec rubocop -A
 ```
 
 ## License

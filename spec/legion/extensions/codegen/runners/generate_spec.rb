@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'tmpdir'
+require 'open3'
+require 'rbconfig'
 
 RSpec.describe Legion::Extensions::Codegen::Runners::Generate do
   subject(:runner) { described_class }
@@ -43,6 +45,53 @@ RSpec.describe Legion::Extensions::Codegen::Runners::Generate do
         base_path:   tmpdir
       )
       expect(File.directory?(File.join(tmpdir, 'lex-wonder'))).to be true
+    end
+
+    it 'creates a self-contained project under the client root and passes the static checks' do
+      client = Legion::Extensions::Codegen::Client.new(base_path: tmpdir)
+      result = client.scaffold_extension(
+        name: 'water-log', module_name: 'WaterLog', description: "Count a team's readings.",
+        helpers: [{ name: 'counter', methods: [{ name: 'total', params: ['readings'] }] }],
+        runner_methods: [{ name: 'count', params: ['readings', 'site: nil', '**'] }]
+      )
+      path = result.fetch(:path)
+      expect(path).to eq(File.join(tmpdir, 'lex-water-log'))
+      expect(client.validate_structure(path: path)).to include(valid: true, missing: [])
+      expect(client.validate_gemspec(path: path)).to include(valid: true, issues: [])
+      expect(client.validate_rubocop_config(path: path)).to eq(valid: true, issues: [])
+      spec = File.read(File.join(path, 'lex-water-log.gemspec'))
+      expect(spec).to include("spec.add_dependency 'legion-logging'")
+      expect(spec).not_to include("spec.add_dependency 'legionio'")
+      expect(File.read(File.join(path, '.gitignore'))).to include('Gemfile.lock', '*.gem')
+      helper = File.read(File.join(path, 'lib/legion/extensions/water_log/helpers/counter.rb'))
+      expect(helper).to include('def total(readings:, **)', 'raise NotImplementedError')
+      tests = File.read(File.join(path, 'spec/legion/extensions/water_log/helpers/counter_spec.rb'))
+      expect(tests).to include('helper.total(readings: nil)')
+      Dir.glob(File.join(path, '**/*.rb')).each { |file| expect(Prism.parse_file(file)).to be_success }
+    end
+
+    it 'distinguishes a stub from an implemented keyword runner using a fixed local fixture' do
+      result = runner.scaffold_extension(
+        name: 'water-log', module_name: 'WaterLog', description: 'Count readings',
+        runner_methods: [{ name: 'count', params: ['readings'] }], base_path: tmpdir
+      )
+      lib = File.join(result.fetch(:path), 'lib')
+      file = File.join(lib, 'legion/extensions/water_log/runners/count.rb')
+      code = File.read(file)
+      expect(code).to include('def count(readings:, **)', 'raise NotImplementedError')
+
+      # Only this hand-written fixture is loaded. Model responses stay outside the test.
+      File.write(file, code.sub(/raise NotImplementedError.*/, '{ success: true, total: readings.size }'))
+      command = <<~RUBY
+        require 'legion/extensions/water_log'
+        runner = Legion::Extensions::WaterLog::Runners::Count
+        runner.log.debug('checking fixture logger')
+        result = Legion::Extensions::WaterLog::Client.new.count(readings: [10, 30], task_id: 5)
+        abort 'incorrect count' unless result == { success: true, total: 2 }
+      RUBY
+      env = { 'LEGION_DNS_BOOTSTRAP' => 'false', 'HOME' => tmpdir }
+      _output, errors, status = Open3.capture3(env, RbConfig.ruby, '-I', lib, '-e', command)
+      expect(status).to be_success, errors
     end
 
     it 'creates a Gemfile' do
