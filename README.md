@@ -143,7 +143,7 @@ return `reason: :llm_unavailable`. Scaffolding, templates and validation still
 work without the optional LLM.
 
 `implement_stub(file_path:, context:)` reads an eligible Ruby file under
-the configured runner output directory and returns the candidate in
+MCP's `codegen.self_generate.runner_method.output_dir` and returns the candidate in
 `result[:code]`. It leaves the source file intact for the caller's review.
 `generate_runner_method(gap:)` retains the runner and companion spec paths
 in its result. Empty model output returns `reason: :llm_empty_response`

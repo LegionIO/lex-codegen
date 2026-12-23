@@ -58,6 +58,7 @@ RSpec.describe Legion::Extensions::Codegen::Runners::FromGap do
 
     context 'when LLM is unavailable' do
       it 'returns failure' do
+        expect(described_class).not_to receive(:output_dir)
         result = described_class.generate_runner_method(gap: gap)
         expect(result[:success]).to be false
         expect(result[:reason]).to eq(:llm_unavailable)
@@ -187,6 +188,14 @@ generation_id: a_string_starting_with('gen_'))
           expect(runner.implement_stub(file_path: stub_file.path, context: context)).to include(success: false, reason: :path_not_allowed)
         end
         expect(chat).not_to have_received(:call)
+      end
+
+      it 'honors the host runner path and expands a home-relative override' do
+        allow(runner).to receive(:require).with('legion/mcp/settings').and_return(false)
+        allow(Legion::Settings).to receive(:[]).and_call_original
+        allow(Legion::Settings).to receive(:[]).with(:codegen)
+                                               .and_return({ self_generate: { runner_method: { output_dir: '~/custom-runner-root' } } })
+        expect(runner.send(:output_dir)).to eq(File.join(Dir.home, 'custom-runner-root'))
       end
 
       it 'rejects a symlink in the configured output directory' do

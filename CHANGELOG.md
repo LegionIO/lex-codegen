@@ -10,6 +10,7 @@
 ### Changed
 - Require `legion-logging` 1.5.0 or later for tagged logging and exception handling. Model operations use `legion-llm` 0.16.61 or later when available. Non-model operations retain a standalone bundle.
 - Include the supplied category and runner name in scaffold and spec logs while preserving both keywords.
+- Resolve model output under MCP's registered `codegen.self_generate.runner_method.output_dir`, including home-relative paths. Standalone templates and validation do not load MCP.
 
 ## [0.2.13] - 2026-03-30
 

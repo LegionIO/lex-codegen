@@ -222,12 +222,10 @@ module Legion
           end
 
           def output_dir
-            # The top-level self_generate section belongs to optional legion-mcp.
-            Legion::Settings.dig(:codegen, :self_generate, :runner_method, :output_dir) || default_output_dir
-          end
-
-          def default_output_dir
-            File.expand_path('~/.legionio/generated/runners')
+            # The optional LLM host ships MCP, which owns this shared path.
+            # Avoid loading its settings for standalone template and validation calls.
+            require 'legion/mcp/settings'
+            ::File.expand_path(Legion::Settings[:codegen][:self_generate][:runner_method][:output_dir])
           end
 
           def derive_extension_name(intent)
