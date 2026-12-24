@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'tmpdir'
 
 RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
   describe '#auto_fix' do
@@ -90,6 +91,24 @@ RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
         expect(logger).not_to have_received(:unknown)
       end
 
+      it 'does not start patch work when the local store is unavailable' do
+        allow(described_class).to receive(:extract_patch).and_return('inert fixture')
+        allow(described_class).to receive(:local_data_connected?).and_return(false)
+        expect(described_class).not_to receive(:apply_and_test)
+        result = described_class.auto_fix(gem_name: 'lex-test', runner_class: 'FakeRunner', error_class: 'Fixture', backtraces: [])
+        expect(result).to eq(success: false, reason: :data_unavailable)
+      end
+
+      it 'does not claim success or a durable ID after a failed write' do
+        allow(described_class).to receive(:extract_patch).and_return('inert fixture')
+        allow(described_class).to receive(:local_data_connected?).and_return(true)
+        allow(described_class).to receive(:apply_and_test).and_return(specs_passed: true, output: 'fixture')
+        allow(described_class).to receive(:save_fix).and_return(nil)
+        result = described_class.auto_fix(gem_name: 'lex-test', runner_class: 'FakeRunner', error_class: 'Fixture', backtraces: [])
+        expect(result).to include(success: false, reason: :persistence_failed, specs_passed: true)
+        expect(result).not_to have_key(:fix_id)
+      end
+
       it 'passes reasoning intent to Legion::LLM.chat' do
         described_class.auto_fix(
           gem_name: 'lex-test', runner_class: 'FakeRunner',
@@ -154,8 +173,8 @@ RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
   end
 
   describe '#approve_fix' do
-    context 'when Legion::Data::Local is not available' do
-      before { hide_const('Legion::Data::Local') }
+    context 'when the local store is disconnected' do
+      before { allow(Legion::Data::Local).to receive(:connected?).and_return(false) }
 
       it 'returns data_unavailable' do
         result = described_class.approve_fix(fix_id: 'abc')
@@ -166,8 +185,8 @@ RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
   end
 
   describe '#reject_fix' do
-    context 'when Legion::Data::Local is not available' do
-      before { hide_const('Legion::Data::Local') }
+    context 'when the local store is disconnected' do
+      before { allow(Legion::Data::Local).to receive(:connected?).and_return(false) }
 
       it 'returns data_unavailable' do
         result = described_class.reject_fix(fix_id: 'abc')
@@ -178,13 +197,64 @@ RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
   end
 
   describe '#list_fixes' do
-    context 'when Legion::Data::Local is not available' do
-      before { hide_const('Legion::Data::Local') }
+    context 'when the local store is disconnected' do
+      before { allow(Legion::Data::Local).to receive(:connected?).and_return(false) }
 
       it 'returns empty list' do
         result = described_class.list_fixes
         expect(result[:fixes]).to eq([])
       end
+    end
+  end
+
+  context 'with a disposable local store' do
+    let(:local) { Legion::Data::Local }
+    let(:record) { { gem_name: 'lex-test', runner_class: 'Fixture', branch: 'inert', patch: 'inert fixture', specs_passed: false } }
+
+    around do |example|
+      raise 'local store must start disconnected' if local.connected?
+
+      Dir.mktmpdir('codegen-local') do |root|
+        @database = File.join(root, 'test.sqlite3')
+        local.setup(database: @database)
+        example.run
+      ensure
+        local.shutdown
+      end
+    end
+
+    it 'preserves the pending record and scopes approval and rejection to the current store' do
+      id = described_class.send(:save_fix, **record)
+      expect(id).to be_a(String)
+      expect(described_class.list_fixes(status: 'pending')[:fixes]).to contain_exactly(a_hash_including(record.merge(fix_id: id)))
+      expect(described_class.approve_fix(fix_id: id)).to eq(success: true, fix_id: id, status: 'approved')
+
+      local.shutdown
+      local.setup(database: "#{@database}.other")
+      expect(described_class.list_fixes).to eq(fixes: [], count: 0)
+      expect(described_class.reject_fix(fix_id: id)).to eq(success: false, reason: :not_found)
+      other = described_class.send(:save_fix, **record)
+      expect(described_class.reject_fix(fix_id: other)).to eq(success: true, fix_id: other, status: 'rejected')
+
+      local.shutdown
+      local.setup(database: @database)
+      expect(described_class.list_fixes(status: 'approved')[:fixes]).to contain_exactly(a_hash_including(fix_id: id))
+      expect(described_class.list_fixes(status: 'rejected')).to eq(fixes: [], count: 0)
+    end
+
+    it 'reports the original constraint error without returning an ID' do
+      expect(described_class).to receive(:handle_exception).with(a_kind_of(Sequel::ConstraintViolation), level: :warn, operation: :save_fix)
+      expect(described_class.send(:save_fix, **record, gem_name: nil)).to be_nil
+      expect(described_class.list_fixes[:count]).to eq(0)
+    end
+
+    it 'reports failed reads and writes distinctly from empty results' do
+      error = Sequel::DatabaseError.new('fixture unavailable')
+      allow(described_class).to receive(:local_data_connection).and_raise(error)
+      expect(described_class).to receive(:handle_exception).with(error, level: :warn, operation: :list_fixes)
+      expect(described_class.list_fixes).to include(success: false, reason: :persistence_failed, fixes: [], count: 0)
+      expect(described_class).to receive(:handle_exception).with(error, level: :warn, operation: :update_fix_status)
+      expect(described_class.approve_fix(fix_id: 'missing')).to include(success: false, reason: :error)
     end
   end
 

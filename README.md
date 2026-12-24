@@ -204,6 +204,12 @@ immediately before a chat attempt. Its marker carries input byte and message
 counts, with the numeric task ID when supplied. The marker omits source,
 prompt text and backtraces. A skipped request produces no marker.
 
+AutoFix uses the existing local SQLite store through `legion-data` 1.11.12
+or later. A disconnected store stops patch work. Only a successful insert
+returns a `fix_id`. A failed insert or listing reports
+`reason: :persistence_failed`. Approval and rejection apply only to the
+current store, including after reconnecting.
+
 ## Available Templates
 
 | Template | Generates |

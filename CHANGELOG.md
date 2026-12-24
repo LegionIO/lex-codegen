@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Persist AutoFix records through the current SQLite store. Require `legion-data` 1.11.12 or later for scoped local models. Report failed writes without issuing an ID, and distinguish a failed read from an empty store.
 - Resolve AutoFix runner classes to the same snake_case paths used by Codegen. Split CamelCase names, acronyms and digit boundaries before lowercasing.
 - Record each AutoFix chat attempt through Legion logging with message and input byte counts and the numeric task ID when present. Keep source and backtraces out of the call marker. Report original exceptions and propagate programming errors.
 

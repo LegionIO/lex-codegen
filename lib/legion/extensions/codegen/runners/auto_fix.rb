@@ -3,12 +3,15 @@
 require 'securerandom'
 require 'legion/logging'
 require 'legion/settings'
+require 'legion/data/helper'
+require 'legion/data/local'
 
 module Legion
   module Extensions
     module Codegen
       module Runners
         module AutoFix
+          include Legion::Data::Helper
           include Legion::Logging::Helper
           extend self
 
@@ -42,6 +45,7 @@ module Legion
 
             patch = extract_patch(fix_response)
             return { success: false, reason: :no_patch_generated } unless patch
+            return { success: false, reason: :data_unavailable } unless local_data_connected?
 
             branch = "fix/#{gem_name}-#{::Time.now.to_i}"
             apply_result = apply_and_test(spec.gem_dir, branch, source_file, patch)
@@ -50,6 +54,7 @@ module Legion
                               branch: branch, patch: patch,
                               specs_passed: apply_result[:specs_passed],
                               spec_output: apply_result[:output])
+            return { success: false, reason: :persistence_failed, branch: branch, specs_passed: apply_result[:specs_passed] } unless fix_id
 
             { success: apply_result[:specs_passed], fix_id: fix_id, branch: branch,
               specs_passed: apply_result[:specs_passed] }
@@ -70,14 +75,15 @@ module Legion
           end
 
           def list_fixes(status: nil, **)
-            return { fixes: [], count: 0 } unless defined?(Legion::Data::Local)
+            ds = fix_records
+            return { fixes: [], count: 0 } unless ds
 
-            ds = Legion::Data::Local.connection[:codegen_fixes] # rubocop:disable Legion/HelperMigration/DirectData
             ds = ds.where(status: status) if status
             fixes = ds.order(Sequel.desc(:created_at)).limit(50).all
             { fixes: fixes, count: fixes.size }
-          rescue StandardError => _e
-            { fixes: [], count: 0 }
+          rescue Sequel::Error, IOError, SystemCallError => e
+            handle_exception(e, level: :warn, operation: :list_fixes)
+            { fixes: [], count: 0, success: false, reason: :persistence_failed }
           end
 
           private
@@ -147,36 +153,44 @@ module Legion
 
               { specs_passed: spec_status.success?, output: output }
             end
-          rescue StandardError => e
+          rescue IOError, SystemCallError => e
+            handle_exception(e, level: :warn, operation: :apply_and_test)
             { specs_passed: false, output: e.message }
           end
 
+          def fix_records
+            return unless local_data_connected?
+
+            require 'legion/extensions/codegen/local_models/fix'
+            Legion::Data::Model::Local::Codegen::Fix.on(database: local_data_connection)
+          end
+
           def save_fix(gem_name:, branch:, patch:, specs_passed:, runner_class: nil, spec_output: nil)
+            rows = fix_records
+            return unless rows
+
             fix_id = SecureRandom.uuid
-            if defined?(Legion::Data::Local)
-              local_data_connection[:codegen_fixes].insert(
-                fix_id: fix_id, gem_name: gem_name, runner_class: runner_class,
-                branch: branch, patch: patch, status: 'pending',
-                specs_passed: specs_passed, spec_output: spec_output&.slice(0, 10_240)
-              )
-            end
-            fix_id
-          rescue StandardError => _e
-            fix_id
+            inserted = rows.insert(fix_id: fix_id, gem_name: gem_name, runner_class: runner_class,
+                                   branch: branch, patch: patch, status: 'pending',
+                                   specs_passed: specs_passed, spec_output: spec_output&.slice(0, 10_240))
+            fix_id if inserted
+          rescue Sequel::Error, IOError, SystemCallError => e
+            handle_exception(e, level: :warn, operation: :save_fix)
+            nil
           end
 
           def update_fix_status(fix_id, new_status)
-            return { success: false, reason: :data_unavailable } unless defined?(Legion::Data::Local)
+            rows = fix_records
+            return { success: false, reason: :data_unavailable } unless rows
 
-            updated = local_data_connection[:codegen_fixes]
-                      .where(fix_id: fix_id)
-                      .update(status: new_status)
+            updated = rows.where(fix_id: fix_id).update(status: new_status)
             if updated.positive?
               { success: true, fix_id: fix_id, status: new_status }
             else
               { success: false, reason: :not_found }
             end
-          rescue StandardError => e
+          rescue Sequel::Error, IOError, SystemCallError => e
+            handle_exception(e, level: :warn, operation: :update_fix_status)
             { success: false, reason: :error, message: e.message }
           end
         end
