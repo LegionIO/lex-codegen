@@ -29,7 +29,7 @@ RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
 
     context 'when caller identity is passed to Legion::LLM.chat' do
       let(:fake_spec) { double('Gem::Specification', gem_dir: '/fake/gem/dir') }
-      let(:expected_source_path) { '/fake/gem/dir/lib/legion/extensions/fakerunner.rb' }
+      let(:expected_source_path) { '/fake/gem/dir/lib/legion/extensions/fake_runner.rb' }
 
       before do
         llm_spy = Module.new do
@@ -56,6 +56,38 @@ RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
           error_class: 'NoMethodError', backtraces: ['file.rb:10']
         )
         expect(Legion::LLM.last_kwargs[:caller]).to eq({ extension: 'lex-codegen', operation: 'auto_fix' })
+      end
+
+      it 'finds the installed file for every Codegen runner without passing its source to a provider' do
+        spec = Gem.loaded_specs.fetch('lex-codegen')
+        allow(Gem::Specification).to receive(:find_by_name).with('lex-codegen').and_return(spec)
+        expect(described_class).not_to receive(:apply_and_test)
+        %w[auto_fix from_gap generate review_handler template validate].each do |file|
+          path = File.join(spec.gem_dir, 'lib', 'legion', 'extensions', 'codegen', 'runners', "#{file}.rb")
+          expect(File).to receive(:read).with(path).and_return('# fixture')
+          name = file.split('_').map(&:capitalize).join
+          result = described_class.auto_fix(gem_name: 'lex-codegen', runner_class: "Legion::Extensions::Codegen::Runners::#{name}",
+                                            error_class: 'NoMethodError', backtraces: [])
+          expect(result).to eq(success: false, reason: :no_patch_generated)
+        end
+        expect(logger).to have_received(:unknown).exactly(6).times
+      end
+
+      it 'keeps acronym and digit boundaries across extension and runner names' do
+        path = '/fake/gem/dir/lib/legion/extensions/api_client/runners/http2_status.rb'
+        allow(File).to receive(:exist?).with(path).and_return(true)
+        expect(File).to receive(:read).with(path).and_return('# fixture')
+        result = described_class.auto_fix(gem_name: 'lex-test', runner_class: '::Legion::Extensions::APIClient::Runners::HTTP2Status',
+                                          error_class: 'NoMethodError', backtraces: [])
+        expect(result).to eq(success: false, reason: :no_patch_generated)
+      end
+
+      it 'skips missing runner sources before recording a chat attempt' do
+        expect(Legion::LLM).not_to receive(:chat)
+        result = described_class.auto_fix(gem_name: 'lex-test', runner_class: 'Legion::Extensions::Example::Runners::MissingRunner',
+                                          error_class: 'NoMethodError', backtraces: [])
+        expect(result).to eq(success: false, reason: :source_not_found)
+        expect(logger).not_to have_received(:unknown)
       end
 
       it 'passes reasoning intent to Legion::LLM.chat' do

@@ -26,7 +26,7 @@ module Legion
             return { success: false, reason: :gem_not_found } unless spec
 
             source_file = locate_source(spec, runner_class)
-            return { success: false, reason: :source_not_found } unless source_file && ::File.exist?(source_file)
+            return { success: false, reason: :source_not_found } unless source_file
 
             source = ::File.read(source_file)
             prompt = build_fix_prompt(source, error_class, backtraces)
@@ -83,8 +83,11 @@ module Legion
           private
 
           def locate_source(spec, runner_class)
-            relative = runner_class.gsub('::', '/').gsub(%r{^Legion/Extensions/}, '')
-                                   .downcase.gsub(/([a-z])([A-Z])/, '\1_\2').downcase
+            relative = runner_class.delete_prefix('::').gsub('::', '/').delete_prefix('Legion/Extensions/')
+                                   .gsub(/([A-Z]+)([A-Z][a-z])/, '\1_\2')
+                                   .gsub(/([a-z\d])([A-Z])/, '\1_\2').downcase
+            return unless relative.match?(%r{\A\w+(?:/\w+)*\z})
+
             path = ::File.join(spec.gem_dir, 'lib', "legion/extensions/#{relative}.rb")
             ::File.exist?(path) ? path : nil
           end
