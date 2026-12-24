@@ -11,6 +11,37 @@ module Legion
         module StatementEditor
           include Legion::Extensions::Codegen::Helpers::Proposal
 
+          # The caller verifies public declarations. Each choice replaces only
+          # the member token, using the entire statement as the literal anchor.
+          def member_edits(sources:, path:, line:, names:, **)
+            return { success: false, reason: :invalid_sources } unless proposal_sources?(sources: sources)
+            return { success: false, reason: :outside_scope } unless sources.key?(path)
+            return { success: false, reason: :invalid_line } unless line.is_a?(Integer) && line.positive?
+            return { success: false, reason: :invalid_member } unless valid_member_names?(names: names)
+
+            source = sources.fetch(path)
+            parsed = Prism.parse(source)
+            return { success: false, reason: :invalid_syntax } unless parsed.success?
+
+            call = member_call(program: parsed.value, line: line)
+            return { success: false, reason: :invalid_location } unless call && names.include?(call.message)
+
+            text = call.slice
+            return { success: false, reason: :ambiguous_edit } unless source.index(text) == source.rindex(text)
+
+            # Prism offsets count bytes. Keep even a multibyte receiver intact.
+            start = call.location.start_offset
+            head = text.byteslice(0, call.message_loc.start_offset - start)
+            tail = text.byteslice((call.message_loc.end_offset - start)..)
+            # In sink.emit!value a plain replacement would absorb the argument.
+            return { success: false, reason: :invalid_location } unless tail.empty? || tail.start_with?('(', ' ', "\t")
+
+            choices = (names - [call.message]).to_h do |name|
+              [name, { path: path, before: text, after: head + name + tail }]
+            end
+            { success: true, statement: { id: 'statement_1', line: line, text: text }, choices: choices }
+          end
+
           # An independently reported location can select one statement without
           # requiring a preceding unsuccessful edit.
           def statement_at(sources:, path:, line:, **)
@@ -74,6 +105,30 @@ module Legion
           end
 
           private
+
+          def valid_member_names?(names:)
+            names.is_a?(Array) && names.size > 1 && names.uniq == names &&
+              names.all? { |name| name.is_a?(String) && name.ascii_only? && name.match?(/\A[a-z_]\w*[?!]?\z/) }
+          end
+
+          def member_call(program:, line:)
+            call = nil
+            program.breadth_first_search do |node|
+              next false unless node.is_a?(Prism::StatementsNode)
+
+              call = node.body.find do |entry|
+                site = entry.location
+                site.start_line == line && site.end_line == line && site.slice_lines.strip == entry.slice
+              end
+            end
+            return unless call.is_a?(Prism::CallNode) && call.call_operator == '.' && !call.block && call.message == call.name.name
+
+            receiver = call.receiver
+            return unless receiver.is_a?(Prism::LocalVariableReadNode) || (receiver.is_a?(Prism::CallNode) && receiver.variable_call?)
+
+            # A heredoc opener alone can span the call's entire location.
+            call if single_statement?(code: call.slice)
+          end
 
           def region_body(sources:, region:, unique: true)
             return unless proposal_sources?(sources: sources) && valid_region?(region: region)

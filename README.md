@@ -77,6 +77,38 @@ It returns a single `statement` and its exact enclosing `region` for
 Missing, ambiguous or partial statements return no selection. This lookup
 does not record an attempt or imply a previous edit failed.
 
+### Offer a method name change
+
+When the location and public method names have already been checked,
+`member_edits` offers one literal replacement per alternative. It leaves the
+receiver, arguments, indentation and line endings intact. For example, a
+caller can choose a method for one line inside a conditional.
+
+```ruby
+path = 'lib/report.rb'
+sources = { path => "if ready\n  writer.print_row(row)\nend\n" }
+client = Legion::Extensions::Codegen::Client.new
+options = client.member_edits(sources: sources, path: path, line: 2,
+                              names: %w[print_row write_row])
+edit = options.fetch(:choices).fetch('write_row')
+proposal = client.apply_proposal(sources: sources, edits: [edit])
+```
+
+Pass at least two distinct method names, including the current one. The
+choices omit the current name. Each name starts with a lowercase ASCII
+letter or underscore and may contain ASCII letters, digits and underscores,
+with an optional final `?` or `!`.
+
+The call must occupy one line and use a simple receiver and a dot.
+Use parentheses or whitespace to separate arguments from the method name.
+Repeated prefixes are fine if the full statement is unique in that file.
+A duplicate statement, a block, a multiline argument or an invalid name
+returns no choices.
+
+The caller supplies the approved names and checks the result independently.
+Codegen does not discover methods, execute code or write files. This local
+lookup leaves `statement_at` and `edit_statement` unchanged.
+
 ### Scaffold a complete extension
 
 ```ruby

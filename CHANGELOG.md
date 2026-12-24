@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.17] - 2026-12-24
+
+### Added
+
+- Let the local client offer method-name replacements for a single direct call at an approved line, including inside a conditional. Keep the receiver and arguments intact and reject ambiguous statements.
+
 ## [0.2.16] - 2026-12-24
 
 ### Fixed
