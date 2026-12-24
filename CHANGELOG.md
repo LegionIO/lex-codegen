@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.15] - 2026-12-24
+
+### Added
+
+- Assemble non-overlapping replacements against an approved in-memory Ruby source map through the local client. Validate syntax with Prism and reject empty changes without writing or loading proposed code.
+
 ## [0.2.14] - 2026-12-23
 
 ### Fixed

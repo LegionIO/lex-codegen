@@ -18,6 +18,25 @@ gem install lex-codegen
 
 ## Usage
 
+### Check an in-memory proposal
+
+Pass a map of approved relative Ruby paths to source text and exact replacement
+snippets. Each snippet must occur once in the original source. Overlapping
+edits, new paths, syntax errors and comment-only changes fail the proposal.
+The client returns a new source map without reading files, running the Ruby,
+creating branches or publishing the result. A successful result still needs
+independent review and behavioral testing.
+
+```ruby
+require 'legion/extensions/codegen'
+
+proposal = Legion::Extensions::Codegen::Client.new.apply_proposal(
+  sources: { 'lib/example.rb' => 'def double(n) = n + 2' },
+  edits: [{ path: 'lib/example.rb', before: 'n + 2', after: 'n * 2' }]
+)
+proposal.fetch(:sources).fetch('lib/example.rb')
+```
+
 ### Scaffold a complete extension
 
 ```ruby
