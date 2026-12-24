@@ -37,6 +37,19 @@ proposal = Legion::Extensions::Codegen::Client.new.apply_proposal(
 proposal.fetch(:sources).fetch('lib/example.rb')
 ```
 
+For a single edit rejected as `:ambiguous_edit`, call the local client's
+`edit_regions(sources:, edits:, limit:)` with the same inputs. It counts
+exact matches in the named file and offers the nearest unique enclosing
+Ruby blocks or methods. `limit` caps the number of choices. Too many
+matches, overlapping spans and unresolvable scopes return no choices.
+
+The `regions` array is in source order. Each entry contains a local `id`,
+the approved `path`, one-based `first_line`, `last_line` and `match_line`,
+and the exact original `before` text. A successful lookup leaves the
+proposal rejected. To try a revision, select one ID from that response
+and submit its path and complete original text with the new `after` value
+to `apply_proposal` against the same snapshot.
+
 ### Scaffold a complete extension
 
 ```ruby

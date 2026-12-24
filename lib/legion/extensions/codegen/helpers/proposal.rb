@@ -41,7 +41,85 @@ module Legion
             validate_proposal(sources: sources, revised: revised)
           end
 
+          # Show alternatives only for one ambiguous replacement. A caller
+          # must select a region and resubmit its exact text to apply_proposal.
+          def edit_regions(sources:, edits:, limit:, **)
+            return { success: false, reason: :invalid_limit } unless limit.is_a?(Integer) && limit.positive?
+            return { success: false, reason: :multiple_edits } if edits.is_a?(Array) && edits.size > 1
+
+            result = apply_proposal(sources: sources, edits: edits)
+            return { success: false, reason: :unambiguous_edit, match_count: 1 } if result[:success]
+            return result.merge(match_count: 0) if result[:reason] == :unmatched_edit
+            return result unless result[:reason] == :ambiguous_edit
+
+            edit = edits.first
+            source = sources.fetch(edit[:path])
+            matches = match_offsets(source: source.b, anchor: edit[:before].b, limit: limit)
+            return matches unless matches[:success]
+
+            edit_choices(source: source, path: edit[:path].dup.freeze, offsets: matches[:offsets], length: edit[:before].bytesize)
+          end
+
           private
+
+          # Prism offsets are bytes. Advancing a byte also counts overlapping
+          # occurrences, which cannot be offered as independent choices.
+          def match_offsets(source:, anchor:, limit:)
+            offsets = []
+            count = 0
+            cursor = 0
+            while (offset = source.index(anchor, cursor))
+              count += 1
+              offsets << offset if count <= limit
+              cursor = offset + 1
+            end
+            return { success: false, reason: :too_many_matches, match_count: count } if count > limit
+            if offsets.each_cons(2).any? { |left, right| left + anchor.bytesize > right }
+              return { success: false, reason: :overlapping_edits, match_count: count }
+            end
+
+            { success: true, offsets: offsets }
+          end
+
+          def edit_choices(source:, path:, offsets:, length:)
+            parsed = Prism.parse(source)
+            return { success: false, reason: :invalid_syntax } unless parsed.success?
+
+            blocks = block_locations(program: parsed.value)
+            bytes = source.b
+            regions = offsets.each_with_index.map do |offset, index|
+              location = unique_block(bytes: bytes, blocks: blocks, offset: offset, length: length)
+              return { success: false, reason: :no_unique_region, match_count: offsets.size } unless location
+
+              { id: "region_#{index + 1}", path: path, first_line: location.start_line, last_line: location.end_line,
+                match_line: parsed.source.line(offset), before: source.byteslice((location.start_offset - location.start_column)...location.end_offset) }
+            end
+            if regions.each_cons(2).any? { |left, right| left[:last_line] >= right[:first_line] }
+              return { success: false, reason: :overlapping_edits, match_count: offsets.size }
+            end
+
+            { success: true, reason: :ambiguous_edit, match_count: offsets.size, regions: regions }
+          end
+
+          def block_locations(program:)
+            blocks = []
+            program.breadth_first_search do |node|
+              scoped = node.is_a?(Prism::DefNode) || (node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode))
+              blocks << node.location if scoped && node.location.start_line_slice.strip.empty?
+              false
+            end
+            blocks.sort_by(&:length)
+          end
+
+          def unique_block(bytes:, blocks:, offset:, length:)
+            blocks.find do |location|
+              first = location.start_offset - location.start_column
+              next unless first <= offset && offset + length <= location.end_offset
+
+              text = bytes.byteslice(first...location.end_offset)
+              bytes.index(text) == first && !bytes.index(text, first + 1)
+            end
+          end
 
           def proposal_sources?(sources:)
             return false unless sources.is_a?(Hash) && sources.any?

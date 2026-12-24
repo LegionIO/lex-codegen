@@ -7,6 +7,10 @@
 - Resolve AutoFix runner classes to the same snake_case paths used by Codegen. Split CamelCase names, acronyms and digit boundaries before lowercasing.
 - Record each AutoFix chat attempt through Legion logging with message and input byte counts and the numeric task ID when present. Keep source and backtraces out of the call marker. Report original exceptions and propagate programming errors.
 
+### Added
+
+- Present a bounded set of exact Ruby block or method excerpts for one ambiguous in-memory edit. Require a separate selection and a unique original excerpt before applying a replacement.
+
 ## [0.2.15] - 2026-12-24
 
 ### Added
