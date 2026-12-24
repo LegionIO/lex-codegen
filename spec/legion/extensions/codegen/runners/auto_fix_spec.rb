@@ -4,7 +4,18 @@ require 'spec_helper'
 
 RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
   describe '#auto_fix' do
+    let(:logger) { spy('logger') }
+
+    before { allow(described_class).to receive(:log).and_return(logger) }
+
     context 'when Legion::LLM is not available' do
+      it 'skips a version-only namespace without claiming a model call' do
+        stub_const('Legion::LLM', Module.new)
+        result = described_class.auto_fix(gem_name: 'lex-fake', runner_class: 'FakeRunner', error_class: 'NoMethodError', backtraces: [])
+        expect(result).to eq(success: false, reason: :llm_unavailable)
+        expect(logger).not_to have_received(:unknown)
+      end
+
       it 'returns llm_unavailable' do
         result = described_class.auto_fix(
           gem_name: 'lex-fake', runner_class: 'FakeRunner',
@@ -12,6 +23,7 @@ RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
         )
         expect(result[:success]).to be false
         expect(result[:reason]).to eq(:llm_unavailable)
+        expect(logger).not_to have_received(:unknown)
       end
     end
 
@@ -53,21 +65,58 @@ RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
         )
         expect(Legion::LLM.last_kwargs[:intent]).to eq({ capability: :reasoning })
       end
+
+      it 'marks one chat attempt with counts and the numeric task ID' do
+        expect(described_class).not_to receive(:apply_and_test)
+        result = described_class.auto_fix(
+          gem_name: 'lex-test', runner_class: 'FakeRunner', error_class: 'NoMethodError',
+          backtraces: ['private/path.rb:10'], task_id: 12, request_id: 'fixture-id', unrelated: 'private'
+        )
+        expect(result).to eq(success: false, reason: :no_patch_generated)
+        prompt = Legion::LLM.last_kwargs.fetch(:messages).first.fetch(:content)
+        expect(logger).to have_received(:unknown).once.with(
+          "action=gaia_llm_call source=lex-codegen operation=auto_fix api=chat input_bytes=#{prompt.bytesize} messages=1 task_id=12"
+        )
+      end
+
+      it 'marks an attempted chat before reporting the original provider exception' do
+        error = IOError.new('provider unavailable')
+        expect(logger).to receive(:unknown).once.with(a_string_matching(/operation=auto_fix .* messages=1 task_id=12\z/)).ordered
+        expect(Legion::LLM).to receive(:chat).once.ordered.and_raise(error)
+        expect(described_class).to receive(:handle_exception).with(error, level: :warn, operation: :auto_fix, task_id: 12).ordered
+        result = described_class.auto_fix(
+          gem_name: 'lex-test', runner_class: 'FakeRunner', error_class: 'NoMethodError', backtraces: [], task_id: 12
+        )
+        expect(result).to eq(success: false, reason: :error, message: error.message)
+      end
+
+      it 'propagates programming errors' do
+        error = ArgumentError.new('bad call')
+        allow(Legion::LLM).to receive(:chat).and_raise(error)
+        expect(described_class).to receive(:handle_exception).with(error, level: :error, handled: false, operation: :auto_fix, task_id: nil)
+        expect do
+          described_class.auto_fix(gem_name: 'lex-test', runner_class: 'FakeRunner', error_class: 'NoMethodError', backtraces: [])
+        end.to raise_error(ArgumentError, 'bad call')
+      end
     end
 
     context 'when gem is not found' do
+      let(:missing) { Gem::MissingSpecError.new('lex-nonexistent', Gem::Requirement.new) }
+
       before do
         stub_const('Legion::LLM', Module.new { def self.chat(**) = { content: 'no patch' } })
-        allow(Gem::Specification).to receive(:find_by_name) { raise Gem::MissingSpecError.new('lex-nonexistent', Gem::Requirement.new) }
+        allow(Gem::Specification).to receive(:find_by_name).and_raise(missing)
       end
 
       it 'returns gem_not_found' do
+        expect(described_class).to receive(:handle_exception).with(missing, level: :warn, operation: :auto_fix, task_id: nil)
         result = described_class.auto_fix(
           gem_name: 'lex-nonexistent', runner_class: 'FakeRunner',
           error_class: 'NoMethodError', backtraces: ['line1']
         )
         expect(result[:success]).to be false
         expect(result[:reason]).to eq(:gem_not_found)
+        expect(logger).not_to have_received(:unknown)
       end
     end
   end

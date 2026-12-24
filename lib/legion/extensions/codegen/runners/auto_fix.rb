@@ -1,20 +1,26 @@
 # frozen_string_literal: true
 
 require 'securerandom'
+require 'legion/logging'
+require 'legion/settings'
 
 module Legion
   module Extensions
     module Codegen
       module Runners
         module AutoFix
+          include Legion::Logging::Helper
           extend self
 
-          def auto_fix(gem_name:, runner_class:, error_class:, backtraces:, **)
-            return { success: false, reason: :llm_unavailable } unless defined?(Legion::LLM)
+          def auto_fix(gem_name:, runner_class:, error_class:, backtraces:, **context)
+            # A host can load the optional legion-llm version without starting its chat service.
+            return { success: false, reason: :llm_unavailable } unless defined?(Legion::LLM) && Legion::LLM.respond_to?(:chat)
 
+            task_id = context[:task_id] if context[:task_id].is_a?(Integer) && context[:task_id].positive?
             spec = begin
               Gem::Specification.find_by_name(gem_name)
-            rescue LoadError => _e
+            rescue LoadError => e
+              handle_exception(e, level: :warn, operation: :auto_fix, task_id: task_id)
               nil
             end
             return { success: false, reason: :gem_not_found } unless spec
@@ -24,8 +30,12 @@ module Legion
 
             source = ::File.read(source_file)
             prompt = build_fix_prompt(source, error_class, backtraces)
+            messages = [{ role: 'user', content: prompt }]
+            correlation = " task_id=#{task_id}" if task_id
+            log.unknown 'action=gaia_llm_call source=lex-codegen operation=auto_fix api=chat ' \
+                        "input_bytes=#{prompt.bytesize} messages=#{messages.size}#{correlation}"
             fix_response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
-              messages: [{ role: 'user', content: prompt }],
+              messages: messages,
               caller:   { extension: 'lex-codegen', operation: 'auto_fix' },
               intent:   { capability: :reasoning }
             )
@@ -43,7 +53,11 @@ module Legion
 
             { success: apply_result[:specs_passed], fix_id: fix_id, branch: branch,
               specs_passed: apply_result[:specs_passed] }
+          rescue ArgumentError, NameError, TypeError => e
+            handle_exception(e, level: :error, handled: false, operation: :auto_fix, task_id: task_id)
+            raise
           rescue StandardError => e
+            handle_exception(e, level: :warn, operation: :auto_fix, task_id: task_id)
             { success: false, reason: :error, message: e.message }
           end
 

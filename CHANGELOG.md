@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.16] - 2026-12-24
+
+### Fixed
+
+- Record each AutoFix chat attempt through Legion logging with message and input byte counts and the numeric task ID when present. Keep source and backtraces out of the call marker. Report original exceptions and propagate programming errors.
+
 ## [0.2.15] - 2026-12-24
 
 ### Added

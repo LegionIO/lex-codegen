@@ -186,6 +186,11 @@ in its result. The companion is one pending RSpec example until a reviewer
 provides an input and an expected result. Empty model output returns
 `reason: :llm_empty_response` before either file is written.
 
+The separate `AutoFix` runner logs `action=gaia_llm_call` at the same level
+immediately before a chat attempt. Its marker carries input byte and message
+counts, with the numeric task ID when supplied. The marker omits source,
+prompt text and backtraces. A skipped request produces no marker.
+
 ## Available Templates
 
 | Template | Generates |
