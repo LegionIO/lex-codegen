@@ -57,7 +57,7 @@ module Legion
             matches = match_offsets(source: source.b, anchor: edit[:before].b, limit: limit)
             return matches unless matches[:success]
 
-            edit_choices(source: source, path: edit[:path].dup.freeze, offsets: matches[:offsets], length: edit[:before].bytesize)
+            edit_choices(source: source, path: edit[:path], offsets: matches[:offsets], length: edit[:before].bytesize)
           end
 
           private
@@ -91,14 +91,18 @@ module Legion
               location = unique_block(bytes: bytes, blocks: blocks, offset: offset, length: length)
               return { success: false, reason: :no_unique_region, match_count: offsets.size } unless location
 
-              { id: "region_#{index + 1}", path: path, first_line: location.start_line, last_line: location.end_line,
-                match_line: parsed.source.line(offset), before: source.byteslice((location.start_offset - location.start_column)...location.end_offset) }
+              source_region(source: source, path: path, location: location, line: parsed.source.line(offset), number: index + 1)
             end
             if regions.each_cons(2).any? { |left, right| left[:last_line] >= right[:first_line] }
               return { success: false, reason: :overlapping_edits, match_count: offsets.size }
             end
 
             { success: true, reason: :ambiguous_edit, match_count: offsets.size, regions: regions }
+          end
+
+          def source_region(source:, path:, location:, line:, number:)
+            { id: "region_#{number}", path: path.dup.freeze, first_line: location.start_line, last_line: location.end_line,
+              match_line: line, before: source.byteslice((location.start_offset - location.start_column)...location.end_offset) }
           end
 
           def block_locations(program:)

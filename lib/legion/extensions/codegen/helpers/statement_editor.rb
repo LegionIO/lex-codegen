@@ -11,6 +11,30 @@ module Legion
         module StatementEditor
           include Legion::Extensions::Codegen::Helpers::Proposal
 
+          # An independently reported location can select one statement without
+          # requiring a preceding unsuccessful edit.
+          def statement_at(sources:, path:, line:, **)
+            return { success: false, reason: :invalid_sources } unless proposal_sources?(sources: sources)
+            return { success: false, reason: :outside_scope } unless sources.key?(path)
+            return { success: false, reason: :invalid_line } unless line.is_a?(Integer) && line.positive?
+
+            source = sources.fetch(path)
+            parsed = Prism.parse(source)
+            return { success: false, reason: :invalid_syntax } unless parsed.success?
+
+            block = block_locations(program: parsed.value).find { |item| item.start_line < line && line < item.end_line }
+            return { success: false, reason: :no_unique_region } unless block
+
+            region = source_region(source: source, path: path, location: block, line: line, number: 1)
+            body = region_body(sources: sources, region: region)
+            return { success: false, reason: :no_unique_region } unless body
+
+            matches = statement_choices(body: body, region: region).select { |row| row[:line] == line }
+            return { success: false, reason: :no_unique_statement } unless matches.one?
+
+            { success: true, region: region, statement: matches.first }
+          end
+
           def statement_regions(sources:, region:, limit:, **)
             return { success: false, reason: :invalid_limit } unless limit.is_a?(Integer) && limit.positive?
 

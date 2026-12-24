@@ -39,6 +39,34 @@ RSpec.describe Legion::Extensions::Codegen::Client, 'statement selection' do
     client.apply_proposal(sources: sources, edits: [edit]).fetch(:sources)
   end
 
+  it 'targets a known line without requiring an ambiguous edit first' do
+    result = client.statement_at(sources: sources, path: path, line: 8)
+    expect(result).to eq(success: true, region: region.merge(match_line: 8), statement: { id: 'statement_2', line: 8, text: 'probe' })
+    selected = client.edit_statement(sources: sources, region: result[:region], statement_id: result[:statement][:id],
+                                     operation: 'replace', code: 'recorded')
+    proposal = client.apply_proposal(sources: sources, edits: [selected.fetch(:edit)])
+    expect(proposal.fetch(:sources)).to eq(sources.merge(path => source.sub('probe', 'recorded')))
+  end
+
+  it 'binds the exact approved path and unique scope even for repeated statement text' do
+    second = client.statement_at(sources: sources, path: path, line: 11)
+    expect(second.fetch(:statement)).to eq(id: 'statement_1', line: 11, text: 'prepare')
+    expect(second.fetch(:region).fetch(:before)).to eq(regions.last[:before])
+    duplicate = sources.merge(path => "#{source}\n#{region[:before]}")
+    expect(client.statement_at(sources: duplicate, path: path, line: 3)).to eq(success: false, reason: :no_unique_region)
+    expect(client.statement_at(sources: sources, path: 'not-approved.rb', line: 8)).to eq(success: false, reason: :outside_scope)
+  end
+
+  it 'withholds a choice for missing lines, delimiters, comments, partial calls or ambiguous statements' do
+    [nil, false, 8.0, '8', -1, 0, 1, 2, 4, 5, 6, 7, 9, 999].each do |line|
+      expect(client.statement_at(sources: sources, path: path, line: line)).to include(success: false)
+    end
+    compound = sources.merge(path => source.sub('probe', 'probe; second'))
+    expect(client.statement_at(sources: compound, path: path, line: 8)).to eq(success: false, reason: :no_unique_statement)
+    invalid = sources.merge(path => "#{source}\ndef broken(")
+    expect(client.statement_at(sources: invalid, path: path, line: 8)).to eq(success: false, reason: :invalid_syntax)
+  end
+
   it 'offers only whole direct single-line statements and never a partial set' do
     expect(client.statement_regions(sources: sources, region: region, limit: 2)).to eq(
       success: true, statements: [{ id: 'statement_1', line: 3, text: 'prepare' }, { id: 'statement_2', line: 8, text: 'probe' }]

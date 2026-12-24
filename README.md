@@ -70,6 +70,13 @@ to how sibling statements parse fail the edit. This is a structural check.
 The caller remains responsible for the approved scope and independent
 behavioral review.
 
+When an independent failure already identifies an approved file and
+one-based line, use `client.statement_at(sources:, path:, line:)` directly.
+It returns a single `statement` and its exact enclosing `region` for
+`edit_statement`. Keep the region with the matching source snapshot.
+Missing, ambiguous or partial statements return no selection. This lookup
+does not record an attempt or imply a previous edit failed.
+
 ### Scaffold a complete extension
 
 ```ruby

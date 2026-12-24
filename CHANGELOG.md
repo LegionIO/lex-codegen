@@ -12,6 +12,7 @@
 
 - Present a bounded set of exact Ruby block or method excerpts for one ambiguous in-memory edit. Require a separate selection and a unique original excerpt before applying a replacement.
 - Allow a single statement inside a selected block to be replaced or followed by one new statement. Preserve the surrounding source and verify the remaining statements still parse the same way.
+- Select a single statement directly from a verified failure location in an approved source map. Reject ambiguous blocks and partial lines.
 
 ## [0.2.15] - 2026-12-24
 
