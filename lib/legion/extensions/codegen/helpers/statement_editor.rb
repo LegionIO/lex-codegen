@@ -1,0 +1,134 @@
+# frozen_string_literal: true
+
+require 'legion/extensions/codegen/helpers/proposal'
+
+module Legion
+  module Extensions
+    module Codegen
+      module Helpers
+        # A line number is descriptive only. Always recheck the approved
+        # block and its exact source before presenting or changing a statement.
+        module StatementEditor
+          include Legion::Extensions::Codegen::Helpers::Proposal
+
+          def statement_regions(sources:, region:, limit:, **)
+            return { success: false, reason: :invalid_limit } unless limit.is_a?(Integer) && limit.positive?
+
+            body = region_body(sources: sources, region: region)
+            return { success: false, reason: :invalid_region } unless body
+
+            statements = statement_choices(body: body, region: region)
+            return { success: false, reason: :no_statements } if statements.empty?
+            return { success: false, reason: :too_many_statements } if statements.size > limit
+
+            { success: true, statements: statements }
+          end
+
+          def edit_statement(sources:, region:, statement_id:, operation:, code:, **)
+            return { success: false, reason: :invalid_operation } unless %w[replace insert_after].include?(operation)
+            return { success: false, reason: :invalid_statement } unless single_statement?(code: code)
+
+            body = region_body(sources: sources, region: region)
+            return { success: false, reason: :invalid_region } unless body
+
+            target = statement_choices(body: body, region: region).find { |choice| choice[:id] == statement_id }
+            return { success: false, reason: :unknown_statement } unless target
+
+            replacement = code.strip
+            after = revised_block(region: region, target: target, operation: operation, code: replacement)
+            edit = region.slice(:path, :before).merge(after: after)
+            result = apply_proposal(sources: sources, edits: [edit])
+            return result unless result[:success]
+
+            revised = region.merge(before: after, last_line: region[:last_line] + (operation == 'insert_after' ? 1 : 0))
+            updated = region_body(sources: result[:sources], region: revised, unique: false)
+            unless preserved?(before: body, after: updated, target: target, operation: operation, code: replacement)
+              return { success: false, reason: :changed_context }
+            end
+
+            { success: true, edit: edit }
+          end
+
+          private
+
+          def region_body(sources:, region:, unique: true)
+            return unless proposal_sources?(sources: sources) && valid_region?(region: region)
+
+            source = sources[region[:path]]
+            return unless source
+            return if unique && source.index(region[:before]) != source.rindex(region[:before])
+
+            parsed = Prism.parse(source)
+            return unless parsed.success?
+
+            scope = parsed.value.breadth_first_search do |node|
+              next false unless region_block?(node: node)
+
+              location = node.location
+              location.start_line == region[:first_line] && location.end_line == region[:last_line] &&
+                location.start_line_slice + location.slice == region[:before]
+            end
+            statements = scope.is_a?(Prism::CallNode) ? scope.block.body : scope&.body
+            statements.body if statements.is_a?(Prism::StatementsNode)
+          end
+
+          def valid_region?(region:)
+            return false unless region in { id: String, path: String, before: String, first_line: Integer, last_line: Integer, match_line: Integer, **nil }
+            return false unless region[:id].ascii_only? && region[:id].match?(/\Aregion_[1-9]\d*\z/) && proposal_text?(text: region[:before])
+
+            region[:match_line].between?(region[:first_line], region[:last_line])
+          end
+
+          def statement_choices(body:, region:)
+            choices = []
+            body.each do |node|
+              location = node.location
+              next unless location.start_line == location.end_line && location.start_line > region[:first_line] && location.end_line < region[:last_line]
+              next unless location.slice_lines.strip == node.slice && single_statement?(code: node.slice)
+
+              choices << { id: "statement_#{choices.size + 1}", line: location.start_line, text: node.slice }
+            end
+            choices
+          end
+
+          def single_statement?(code:)
+            return false unless proposal_text?(text: code) && !code.match?(/[\r\n]/)
+
+            text = code.strip
+            parsed = Prism.parse_lex(text)
+            program, tokens = parsed.value
+            body = program.statements.body
+            parsed.success? && body.one? && body.first.slice == text && tokens.none? { |token, _| token.type == :SEMICOLON }
+          end
+
+          def revised_block(region:, target:, operation:, code:)
+            lines = region[:before].lines
+            index = target[:line] - region[:first_line]
+            line = lines.fetch(index)
+            if operation == 'replace'
+              lines[index] = line.sub(target[:text]) { code }
+            else
+              lines.insert(index + 1, "#{line[/\A[ \t]*/]}#{code}#{line[/\r?\n\z/]}")
+            end
+            lines.join
+          end
+
+          def preserved?(before:, after:, target:, operation:, code:)
+            return false unless after
+
+            expected = before.dup
+            index = expected.index { |node| node.location.start_line == target[:line] }
+            if operation == 'replace'
+              expected[index] = code
+            else
+              expected.insert(index + 1, code)
+            end
+            expected.size == after.size && expected.zip(after).all? do |prior, current|
+              prior.is_a?(String) ? current.slice == prior : (current in ^prior)
+            end
+          end
+        end
+      end
+    end
+  end
+end

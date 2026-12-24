@@ -50,6 +50,26 @@ proposal rejected. To try a revision, select one ID from that response
 and submit its path and complete original text with the new `after` value
 to `apply_proposal` against the same snapshot.
 
+To limit a correction to one statement, pass that exact region to
+`statement_regions(sources:, region:, limit:)`. It offers one-based file
+lines and local IDs for complete single-line statements directly inside
+the block. Keep the original source and chosen region together.
+
+```ruby
+rows = client.statement_regions(sources: sources, region: region, limit: limit).fetch(:statements)
+choice = rows.find { |row| row[:id] == selected_id }
+revision = client.edit_statement(sources: sources, region: region, statement_id: choice.fetch(:id),
+                                 operation: 'insert_after', code: new_statement)
+proposal = client.apply_proposal(sources: sources, edits: [revision.fetch(:edit)])
+```
+
+`replace` changes the selected line. `insert_after` adds a line with the
+same indentation and line ending. The returned edit targets the complete
+original block. Stale excerpts, extra statements, invalid syntax and changes
+to how sibling statements parse fail the edit. This is a structural check.
+The caller remains responsible for the approved scope and independent
+behavioral review.
+
 ### Scaffold a complete extension
 
 ```ruby

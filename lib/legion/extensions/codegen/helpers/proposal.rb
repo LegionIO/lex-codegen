@@ -104,11 +104,15 @@ module Legion
           def block_locations(program:)
             blocks = []
             program.breadth_first_search do |node|
-              scoped = node.is_a?(Prism::DefNode) || (node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode))
-              blocks << node.location if scoped && node.location.start_line_slice.strip.empty?
+              blocks << node.location if region_block?(node: node)
               false
             end
             blocks.sort_by(&:length)
+          end
+
+          def region_block?(node:)
+            scoped = node.is_a?(Prism::DefNode) || (node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode))
+            scoped && node.location.start_line_slice.strip.empty?
           end
 
           def unique_block(bytes:, blocks:, offset:, length:)
