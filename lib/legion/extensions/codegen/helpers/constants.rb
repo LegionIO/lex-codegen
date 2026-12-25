@@ -24,7 +24,7 @@ module Legion
               spec.email         = ['<%= email %>']
 
               spec.summary       = 'Legion::Extensions::<%= module_name %>'
-              spec.description   = <%= description.to_s.dump %>
+              spec.description   = <%= Legion::Extensions::Codegen::Helpers::TemplateEngine.ruby_string_literal(value: description) %>
               spec.homepage      = 'https://github.com/LegionIO/<%= gem_name %>'
               spec.license       = '<%= license %>'
               spec.required_ruby_version = '>= <%= ruby_version %>'

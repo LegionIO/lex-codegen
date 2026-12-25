@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.18] - 2026-12-25
+
+### Fixed
+
+- Render plain gemspec descriptions with single quotes so native scaffolds pass the shared string-literal check. Preserve quotes, backslashes, interpolation text, control characters and Unicode as inert Ruby string values.
+
 ## [0.2.17] - 2026-12-24
 
 ### Added

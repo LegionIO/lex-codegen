@@ -19,6 +19,13 @@ module Legion
             end
           end
 
+          def self.ruby_string_literal(value:, **)
+            text = value.to_s
+            return text.dump if !text.ascii_only? || text.include?("'") || text.match?(/[[:cntrl:]]|#[@{$]/)
+
+            "'#{text.gsub('\\') { '\\\\' }}'"
+          end
+
           def initialize
             # no state needed
           end
