@@ -119,4 +119,66 @@ RSpec.describe Legion::Extensions::Codegen::Client, 'statement selection' do
   it 'rejects a single valid line that changes how an existing sibling is parsed' do
     expect(client.edit_statement(**options, code: 'probe = true')).to eq(success: false, reason: :changed_context)
   end
+
+  it 'selects and replaces exact statements in nested if and unless branches' do
+    nested_path = 'spec/nested_spec.rb'
+    nested = [
+      'def process',
+      '  if ready?',
+      '    if retry?',
+      '      retry_now',
+      '    else',
+      '      fallback',
+      '    end',
+      '  else',
+      '    unless stopped?',
+      '      continue',
+      '    end',
+      '  end',
+      'end',
+      ''
+    ].join("\n")
+    nested_sources = { nested_path => nested }.freeze
+
+    retry_result = client.statement_at(sources: nested_sources, path: nested_path, line: 4, nested: true)
+    continue_result = client.statement_at(sources: nested_sources, path: nested_path, line: 10, nested: true)
+    expect(retry_result.fetch(:region).except(:match_line)).to eq(continue_result.fetch(:region).except(:match_line))
+    expect(retry_result.fetch(:statement)).to include(line: 4, text: 'retry_now')
+    expect(continue_result.fetch(:statement)).to include(line: 10, text: 'continue')
+
+    retry_edit = client.edit_statement(
+      sources: nested_sources, region: retry_result.fetch(:region), statement_id: retry_result.dig(:statement, :id),
+      operation: 'replace', code: 'retry_later', nested: true
+    )
+    continue_edit = client.edit_statement(
+      sources: nested_sources, region: continue_result.fetch(:region), statement_id: continue_result.dig(:statement, :id),
+      operation: 'replace', code: 'continue_later', nested: true
+    )
+    expect(retry_edit).to include(success: true)
+    expect(continue_edit).to include(success: true)
+    expect(retry_edit.fetch(:edit).fetch(:before)).to eq(retry_result.fetch(:region).fetch(:before))
+    expect(retry_edit.fetch(:edit).fetch(:after)).to include('retry_later').and include('fallback')
+  end
+
+  it 'rejects nested blocks, escaping grammar, stale lines and non-opt-in selections' do
+    nested_path = 'spec/nested_spec.rb'
+    nested = "def process\n  if ready?\n    retry_now\n  else\n    fallback\n  end\nend\n"
+    nested_sources = { nested_path => nested }.freeze
+    selected = client.statement_at(sources: nested_sources, path: nested_path, line: 3, nested: true)
+    expect(selected).to include(success: true)
+    options = {
+      sources: nested_sources, region: selected.fetch(:region), statement_id: selected.dig(:statement, :id),
+      operation: 'replace', nested: true
+    }
+
+    ['if other', 'retry_now; escape', 'run { nested }', "retry_now\nescape"].each do |code|
+      expect(client.edit_statement(**options, code: code)).to include(success: false)
+    end
+    expect(client.edit_statement(**options, code: 'changed', operation: 'insert_after')).to eq(
+      success: false, reason: :invalid_operation
+    )
+    stale = nested_sources.merge(nested_path => nested.sub('retry_now', 'retry_later'))
+    expect(client.edit_statement(**options, sources: stale, code: 'changed')).to include(success: false)
+    expect(client.statement_at(sources: nested_sources, path: nested_path, line: 3)).to include(success: false)
+  end
 end

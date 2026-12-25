@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.20] - 2026-12-25
+
+### Added
+
+- Opt-in nested statement selection and replacement for unique one-line statements in explicit `if` and `unless` branches, preserving the enclosing method and rejecting block or grammar-escaping edits.
+
 ## [0.2.19] - 2026-12-25
 
 ### Added
