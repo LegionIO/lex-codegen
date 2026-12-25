@@ -109,6 +109,46 @@ The caller supplies the approved names and checks the result independently.
 Codegen does not discover methods, execute code or write files. This local
 lookup leaves `statement_at` and `edit_statement` unchanged.
 
+### Replace an explicitly approved method body
+
+The local client also supports a separate method-body grant. This does not
+change `statement_at`, `edit_statement` or their single-line restrictions.
+The caller must supply the approved path, complete source SHA-256 and this
+exact `method_body` object:
+
+```ruby
+{ method: 'describe', first_line: 3, last_line: 6,
+  region_sha256: approved_region_sha256, body_sha256: approved_body_sha256 }
+```
+
+`region_sha256` binds the complete native method excerpt, including its
+original indentation and ending at the closing `end`. `body_sha256` binds
+the actual Prism body bytes. Codegen requires a unique bare method name and
+the exact span. It supports ordinary, nonempty, end-delimited methods;
+empty, endless, ambiguous or incomplete body ranges are held.
+
+```ruby
+selected = client.method_body_at(
+  sources: sources, path: path, source_sha256: approved_source_sha256,
+  method_body: approved_method_body
+)
+
+edit = { path: path, before: selected.fetch(:before), after: replacement_method }
+checked = client.edit_method_body(
+  sources: sources, path: path, source_sha256: approved_source_sha256,
+  method_body: approved_method_body, edit: edit
+)
+candidate = client.apply_proposal(sources: sources, edits: [checked.fetch(:edit)])
+```
+
+`replacement_method` is the complete replacement excerpt, not just its body.
+The editor rechecks every binding and proves the original header, signature,
+closing suffix and surrounding source bytes remain unchanged. A replacement
+cannot escape into a sibling definition. The normal proposal syntax,
+literal-anchor and no-change checks still apply. These operations neither
+load nor write source; the caller retains responsibility for permissions,
+behavioral assessment and any additional operation policy.
+
 ### Scaffold a complete extension
 
 ```ruby

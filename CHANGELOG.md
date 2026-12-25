@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.19] - 2026-12-25
+
+### Added
+
+- Select and replace one explicitly approved method body through the local client, binding the complete source, method span, literal region and Prism body digests. Preserve the original signature, method delimiters and all surrounding bytes while allowing multiline body replacements.
+- Reject stale, ambiguous, unsupported and escaping method edits without changing existing single-statement eligibility or loading proposed code.
+
 ## [0.2.18] - 2026-12-25
 
 ### Fixed
