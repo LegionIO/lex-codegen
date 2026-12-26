@@ -10,6 +10,7 @@ RSpec.describe Legion::Extensions::Codegen::Runners::FromGap do
     let(:chat) { spy('native chat') }
     let(:logged) { spy('logger') }
     let(:connected) { true }
+    let(:pinned_route) { { provider: 'vllm', instance: 'helios-0001', model: 'gemma-4-31b-it', maximum_attempts: 1, max_tokens: 65_536 } }
 
     before do
       host = chat
@@ -114,11 +115,11 @@ RSpec.describe Legion::Extensions::Codegen::Runners::FromGap do
         expect(chat).to have_received(:call).once.with(hash_not_including(:max_tokens))
       end
 
-      it 'forwards max_tokens through generate' do
-        result = runner.generate(gap: gap, max_tokens: 65_536)
+      it 'preserves the route, single attempt and output budget through generate' do
+        result = runner.generate(gap: gap, **pinned_route)
 
         expect(result).to include(success: true)
-        expect(chat).to have_received(:call).once.with(hash_including(max_tokens: 65_536))
+        expect(chat).to have_received(:call).once.with(hash_including(pinned_route))
       end
 
       it 'uses canonical message content for the proposed runner' do
@@ -260,11 +261,12 @@ generation_id: a_string_starting_with('gen_'))
         expect(result[:file_path]).to eq(stub_file.path)
       end
 
-      it 'forwards an explicit max_tokens override to stub implementation' do
-        result = runner.implement_stub(file_path: stub_file.path, context: context, max_tokens: 65_536)
+      it 'keeps the pinned route and output budget without letting caller options override generation controls' do
+        result = runner.implement_stub(file_path: stub_file.path, context: context, **pinned_route, debate: true, tools: [:other])
 
-        expect(result).to include(success: true)
-        expect(chat).to have_received(:call).once.with(hash_including(max_tokens: 65_536))
+        expect(result).to include(success: true, code: generated_code)
+        expect(chat).to have_received(:call).once.with(hash_including(pinned_route.merge(tools: [], debate: false)))
+        expect(File.read(stub_file.path)).to eq(stub_content)
       end
 
       it 'reads the stub file' do

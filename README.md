@@ -285,7 +285,10 @@ puts spec_gen.generate_helper_spec(
 
 The optional `Runners::FromGap` model operations use the host's native
 `llm_chat` helper from `legion-llm` 0.16.61 or later. Each request logs
-`action=gaia_llm_call` and leaves provider and model selection to the host.
+`action=gaia_llm_call`. To pin one native attempt, pass `provider:`, `instance:`,
+`model:` and `maximum_attempts: 1` alongside the output budget. Codegen does not
+infer routing constraints from the token count or from the stub context.
+Without explicit constraints the host selects the route.
 The host can start the LLM after loading Codegen. Older or stopped hosts
 return `reason: :llm_unavailable`. Scaffolding, templates and validation still
 work without the optional LLM.

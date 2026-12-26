@@ -15,6 +15,8 @@ module Legion
           include Legion::Logging::Helper
           extend self
 
+          CHAT_OPTIONS = %i[provider instance model maximum_attempts max_tokens].freeze
+
           STUB_IMPLEMENTATION_INSTRUCTIONS = <<~INSTRUCTIONS
             You are a Ruby code generator for LegionIO cognitive extensions.
             You receive a stub Ruby file and a description of the extension's purpose.
@@ -37,7 +39,7 @@ module Legion
 
             case tier
             when :simple
-              generate_runner_method(gap: gap, **opts.slice(:max_tokens))
+              generate_runner_method(gap: gap, **opts.slice(*CHAT_OPTIONS))
             when :complex
               generate_full_extension(gap: gap)
             else
@@ -57,7 +59,7 @@ module Legion
             log.unknown 'action=gaia_llm_call source=lex-codegen operation=generate_runner_method api=chat ' \
                         "input_bytes=#{prompt.bytesize} generation_id=#{generation_id}"
             response = llm_chat(
-              message: prompt, tools: [], tool_choice: { mode: :none }, debate: false, **opts.slice(:max_tokens),
+              message: prompt, tools: [], tool_choice: { mode: :none }, debate: false, **opts.slice(*CHAT_OPTIONS),
               caller: { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap', operation: 'generate_runner_method',
                         requested_by: { type: :service, identity: 'codegen', credential: :internal } }
             )
@@ -122,7 +124,7 @@ module Legion
                         "input_bytes=#{prompt.bytesize} extension=#{context[:name]}"
             response = llm_chat(
               message: prompt, system: STUB_IMPLEMENTATION_INSTRUCTIONS, tools: [], tool_choice: { mode: :none }, debate: false,
-              **opts.slice(:max_tokens),
+              **opts.slice(*CHAT_OPTIONS),
               caller: { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap', operation: 'implement_stub',
                         requested_by: { type: :service, identity: 'codegen', credential: :internal } }
             )

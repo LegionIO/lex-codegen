@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.22] - 2026-12-25
+
+### Fixed
+
+- Forward explicit provider, instance, model and attempt constraints alongside the native gap and stub generation token budget. Unpinned calls still use the host's routing policy.
+
 ## [0.2.21] - 2026-12-25
 
 ### Fixed
