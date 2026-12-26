@@ -435,6 +435,16 @@ generation_id: a_string_starting_with('gen_'))
       expect(result).to include(success: true, target_path: 'lib/legion/crypt/vault/leases.rb')
     end
 
+    it 'rejects a proposal that is not valid Ruby' do
+      truncated = "#{leases_source.lines.first(10).join}if\n  :incomplete"
+      allow(chat).to receive(:call).and_return({ message: { content: truncated } })
+
+      result = described_class.generate(gap: gap)
+
+      expect(result).to include(success: false, reason: :invalid_ruby)
+      expect(chat).to have_received(:call)
+    end
+
     it 'omits sibling context when the gap has a single target' do
       single = gap.merge(target_sources: gap[:target_sources].first(1))
 

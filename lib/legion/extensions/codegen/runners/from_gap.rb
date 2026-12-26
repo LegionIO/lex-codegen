@@ -118,6 +118,9 @@ module Legion
             code = response_content(response: response)
             return { success: false, reason: :llm_empty_response } unless code
 
+            syntax_error = ruby_syntax_error(code)
+            return { success: false, reason: :invalid_ruby, error: syntax_error } if syntax_error
+
             missing = cross_file_api_mismatches(code: code, siblings: siblings)
             return { success: false, reason: :cross_file_api_mismatch, missing_methods: missing } unless missing.empty?
 
@@ -325,6 +328,14 @@ module Legion
               end
             end
             names.uniq
+          end
+
+          # A truncated or malformed response is a generation failure, never an artifact.
+          def ruby_syntax_error(code)
+            RubyVM::InstructionSequence.compile(code)
+            nil
+          rescue SyntaxError, ArgumentError => e
+            e.message
           end
 
           def generate_companion_spec
