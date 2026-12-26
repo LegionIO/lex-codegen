@@ -236,7 +236,10 @@ module Legion
           end
 
           def existing_file_prompt(gap:, target:)
-            <<~PROMPT
+            siblings = Array(gap[:target_sources]).drop(1).select do |entry|
+              entry.is_a?(Hash) && entry[:path].is_a?(String)
+            end
+            prompt = <<~PROMPT
               Edit the existing Ruby file below to fix the reported GitHub issue.
               Return ONLY the complete revised file, with no markdown fencing or explanation.
               Preserve the relative path, module structure, public APIs, and frozen-string-literal comment.
@@ -247,6 +250,28 @@ module Legion
               Existing file:
               #{target[:source]}
             PROMPT
+            return prompt if siblings.empty?
+
+            prompt + sibling_api_contract(siblings)
+          end
+
+          def sibling_api_contract(siblings)
+            entries = siblings.map do |sibling|
+              methods = defined_method_lines(sibling[:source])
+              "Sibling file: #{sibling[:path]}#{"\n#{methods.join("\n")}" unless methods.empty?}"
+            end
+            <<~PROMPT
+              This issue spans multiple files. The sibling files below belong to the same change and are read-only context.
+              If your edit calls or references an API owned by a sibling file, use exactly the names and signatures listed for that file.
+              Do not invent, rename, or re-declare sibling methods inside the target file.
+              #{entries.join("\n")}
+            PROMPT
+          end
+
+          def defined_method_lines(source)
+            source.to_s.lines.grep(/^ *def [A-Za-z_]/).map do |line|
+              line.strip.sub(/\s+\|.*\z/, '')
+            end
           end
 
           def generate_companion_spec

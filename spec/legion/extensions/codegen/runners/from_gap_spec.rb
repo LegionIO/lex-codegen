@@ -347,4 +347,80 @@ generation_id: a_string_starting_with('gen_'))
       end
     end
   end
+
+  describe '.generate_existing_file multi-file coordination' do
+    include_context 'with a connected host'
+
+    let(:vault_source) do
+      <<~RUBY
+        # frozen_string_literal: true
+
+        module Legion
+          module Crypt
+            class Vault
+              def self.consumer_update_mutex(cluster_name)
+                Mutex.new
+              end
+            end
+          end
+        end
+      RUBY
+    end
+
+    let(:leases_source) do
+      <<~RUBY
+        # frozen_string_literal: true
+
+        module Legion
+          module Crypt
+            class Vault
+              module Leases
+                def switch_lease(name)
+                  :pending
+                end
+              end
+            end
+          end
+        end
+      RUBY
+    end
+
+    let(:gap) do
+      {
+        id: 'gap_63', type: :existing_file,
+        intent: 'Serialize consumer updates across handoff.',
+        repro: 'Handoff commits while the consumer lease is revoked.',
+        target_sources: [
+          { path: 'lib/legion/crypt/vault/leases.rb', source: leases_source },
+          { path: 'lib/legion/crypt/vault.rb', source: vault_source }
+        ]
+      }
+    end
+
+    it 'sends the sibling API contract with the producer\'s exact names to the model' do
+      captured = nil
+      allow(chat).to receive(:call) do |**args|
+        captured = args[:message]
+        { message: { content: leases_source } }
+      end
+      allow(described_class).to receive(:output_dir).and_return(Dir.mktmpdir('from-gap-'))
+
+      result = described_class.generate(gap: gap)
+
+      expect(result).to include(success: true, target_path: 'lib/legion/crypt/vault/leases.rb')
+      expect(captured).to include('Target file: lib/legion/crypt/vault/leases.rb')
+      expect(captured).to include('Sibling file: lib/legion/crypt/vault.rb')
+      expect(captured).to include('def self.consumer_update_mutex(cluster_name)')
+      expect(captured).not_to include('consumer_update_mutex_for')
+    end
+
+    it 'omits sibling context when the gap has a single target' do
+      single = gap.merge(target_sources: gap[:target_sources].first(1))
+
+      prompt = runner.send(:existing_file_prompt, gap: single, target: single[:target_sources].first)
+
+      expect(prompt).to include('Target file: lib/legion/crypt/vault/leases.rb')
+      expect(prompt).not_to include('Sibling file:')
+    end
+  end
 end
