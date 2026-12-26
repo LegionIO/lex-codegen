@@ -17,6 +17,13 @@ module Legion
 
           CHAT_OPTIONS = %i[provider instance model maximum_attempts max_tokens].freeze
 
+          # Ruby-level methods any class or module receiver legitimately exposes;
+          # a proposal may call these on a sibling namespace without the file defining them.
+          CROSS_FILE_BUILTIN_METHODS = %w[
+            allocate ancestors clone const_defined? const_get copy dup freeze
+            frozen? instance_method instance_methods method methods new respond_to?
+          ].freeze
+
           STUB_IMPLEMENTATION_INSTRUCTIONS = <<~INSTRUCTIONS
             You are a Ruby code generator for LegionIO cognitive extensions.
             You receive a stub Ruby file and a description of the extension's purpose.
@@ -94,8 +101,11 @@ module Legion
           def generate_existing_file(gap:, **opts)
             return { success: false, reason: :llm_unavailable } unless llm_available?
 
-            target = Array(gap[:target_sources]).first
+            sources = Array(gap[:target_sources]).grep(Hash)
+            target = sources.first
             return { success: false, reason: :target_path_missing } unless target.is_a?(Hash)
+
+            siblings = sibling_sources(gap)
 
             generation_id = "gen_edit_#{SecureRandom.hex(8)}"
             prompt = existing_file_prompt(gap: gap, target: target)
@@ -107,6 +117,9 @@ module Legion
             )
             code = response_content(response: response)
             return { success: false, reason: :llm_empty_response } unless code
+
+            missing = cross_file_api_mismatches(code: code, siblings: siblings)
+            return { success: false, reason: :cross_file_api_mismatch, missing_methods: missing } unless missing.empty?
 
             {
               success: true, generation_id: generation_id, gap_id: gap[:id], gap_type: gap[:type],
@@ -236,9 +249,7 @@ module Legion
           end
 
           def existing_file_prompt(gap:, target:)
-            siblings = Array(gap[:target_sources]).drop(1).select do |entry|
-              entry.is_a?(Hash) && entry[:path].is_a?(String)
-            end
+            siblings = sibling_sources(gap)
             prompt = <<~PROMPT
               Edit the existing Ruby file below to fix the reported GitHub issue.
               Return ONLY the complete revised file, with no markdown fencing or explanation.
@@ -272,6 +283,48 @@ module Legion
             source.to_s.lines.grep(/^ *def [A-Za-z_]/).map do |line|
               line.strip.sub(/\s+\|.*\z/, '')
             end
+          end
+
+          def sibling_sources(gap)
+            Array(gap[:target_sources]).drop(1).select { |entry| entry.is_a?(Hash) && entry[:path].is_a?(String) }
+          end
+
+          # A proposal is incoherent when it calls a method on a sibling file's owner
+          # constant (derived from the file name) that the sibling source does not define.
+          # A provided source is the sibling's own earlier proposal when one exists,
+          # otherwise the file on disk.
+          def cross_file_api_mismatches(code:, siblings:)
+            siblings.filter_map do |sibling|
+              owner = sibling_owner_constant(sibling[:path])
+              next if owner.empty?
+
+              called = cross_file_method_calls(code: code, owner: owner)
+              (called - defined_method_names(sibling[:source]) - CROSS_FILE_BUILTIN_METHODS).uniq
+            end.flatten.compact.uniq
+          end
+
+          def sibling_owner_constant(path)
+            basename = ::File.basename(path.to_s, '.rb')
+            return '' if basename.empty?
+
+            basename.split(/[_-]/).map(&:capitalize).join
+          end
+
+          def cross_file_method_calls(code:, owner:)
+            pattern = /\b(?:[A-Z]\w*::)*#{Regexp.escape(owner)}\.([a-z_]\w*[?!]?)/
+            code.to_s.gsub(/#.*$/, '').scan(pattern).flatten.uniq
+          end
+
+          def defined_method_names(source)
+            text = source.to_s
+            names = text.scan(/^ *def (?:self\.)?([a-z_]\w*[?!]?)/).flatten
+            text.scan(/^ *m?attr_(?:read|write|accessor)s? +(.*)$/).each do |decl|
+              decl.split(',').each do |name|
+                candidate = name.strip.delete_prefix(':')
+                names << candidate if candidate.match?(/\A[a-z_]\w*[?!]?\z/)
+              end
+            end
+            names.uniq
           end
 
           def generate_companion_spec

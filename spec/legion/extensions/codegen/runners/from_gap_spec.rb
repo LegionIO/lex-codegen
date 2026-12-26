@@ -414,6 +414,27 @@ generation_id: a_string_starting_with('gen_'))
       expect(captured).not_to include('consumer_update_mutex_for')
     end
 
+    it 'rejects a proposal that calls a sibling API the sibling files do not define' do
+      bad_code = leases_source.sub(':pending', "Legion::Crypt::Vault.consumer_update_mutex_for(:rabbitmq)\n                  :pending")
+      allow(chat).to receive(:call).and_return({ message: { content: bad_code } })
+      allow(described_class).to receive(:output_dir).and_return(Dir.mktmpdir('from-gap-'))
+
+      result = described_class.generate(gap: gap)
+
+      expect(result).to include(success: false, reason: :cross_file_api_mismatch)
+      expect(result[:missing_methods]).to include('consumer_update_mutex_for')
+    end
+
+    it 'accepts a proposal that calls the sibling API the sibling file actually defines' do
+      good_code = leases_source.sub(':pending', "Legion::Crypt::Vault.consumer_update_mutex(:rabbitmq)\n                  :pending")
+      allow(chat).to receive(:call).and_return({ message: { content: good_code } })
+      allow(described_class).to receive(:output_dir).and_return(Dir.mktmpdir('from-gap-'))
+
+      result = described_class.generate(gap: gap)
+
+      expect(result).to include(success: true, target_path: 'lib/legion/crypt/vault/leases.rb')
+    end
+
     it 'omits sibling context when the gap has a single target' do
       single = gap.merge(target_sources: gap[:target_sources].first(1))
 
