@@ -160,6 +160,36 @@ RSpec.describe Legion::Extensions::Codegen::Client, 'statement selection' do
     expect(retry_edit.fetch(:edit).fetch(:after)).to include('retry_later').and include('fallback')
   end
 
+  it 'preserves nested replacements when the region starts after line one' do
+    nested_path = 'spec/offset_nested_spec.rb'
+    nested = [
+      '# frozen_string_literal: true',
+      '# offset one',
+      '# offset two',
+      '# offset three',
+      '# offset four',
+      'def process',
+      '  if ready?',
+      '    retry_now',
+      '  else',
+      '    fallback',
+      '  end',
+      'end',
+      ''
+    ].join("\n")
+    nested_sources = { nested_path => nested }.freeze
+    selected = client.statement_at(sources: nested_sources, path: nested_path, line: 8, nested: true)
+
+    expect(selected).to include(success: true)
+    result = client.edit_statement(
+      sources: nested_sources, region: selected.fetch(:region), statement_id: selected.dig(:statement, :id),
+      operation: 'replace', code: 'retry_later', nested: true
+    )
+
+    expect(result).to include(success: true)
+    expect(result.fetch(:edit).fetch(:after)).to include('retry_later').and include('fallback')
+  end
+
   it 'rejects nested blocks, escaping grammar, stale lines and non-opt-in selections' do
     nested_path = 'spec/nested_spec.rb'
     nested = "def process\n  if ready?\n    retry_now\n  else\n    fallback\n  end\nend\n"

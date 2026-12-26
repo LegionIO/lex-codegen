@@ -111,7 +111,8 @@ module Legion
             revised = region.merge(before: after, last_line: region[:last_line] + (operation == 'insert_after' ? 1 : 0))
             updated = region_body(sources: result[:sources], region: revised, unique: false, nested: nested)
             preserved = if nested
-                          updated && preserved_nested?(before: region[:before], after: after, target: target, code: replacement)
+                          updated && preserved_nested?(before: region[:before], after: after, target: target,
+                                                        first_line: region[:first_line], code: replacement)
                         else
                           preserved?(before: body, after: updated, target: target, operation: operation, code: replacement)
                         end
@@ -269,12 +270,12 @@ module Legion
             end
           end
 
-          def preserved_nested?(before:, after:, target:, code:)
+          def preserved_nested?(before:, after:, target:, first_line:, code:)
             before_lines = before.lines
             after_lines = after.lines
             return false unless before_lines.size == after_lines.size
 
-            index = target[:line] - 1
+            index = target[:line] - first_line
             expected = before_lines.dup
             expected[index] = before_lines.fetch(index).sub(target[:text], code)
             expected == after_lines
