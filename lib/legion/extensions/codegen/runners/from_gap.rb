@@ -36,14 +36,18 @@ module Legion
 
           def generate(gap:, **opts)
             tier = Legion::Extensions::Codegen::Helpers::TierClassifier.classify(gap: gap)
-
-            case tier
-            when :simple
-              generate_runner_method(gap: gap, **opts.slice(*CHAT_OPTIONS))
-            when :complex
-              generate_full_extension(gap: gap)
+            case gap[:type].to_sym
+            when :existing_file
+              generate_existing_file(gap: gap, **opts.slice(*CHAT_OPTIONS))
             else
-              { success: false, reason: :unknown_tier, tier: tier }
+              case tier
+              when :simple
+                generate_runner_method(gap: gap, **opts.slice(*CHAT_OPTIONS))
+              when :complex
+                generate_full_extension(gap: gap)
+              else
+                { success: false, reason: :unknown_tier, tier: tier }
+              end
             end
           rescue IOError, SystemCallError, Timeout::Error => e
             handle_exception(e, level: :warn, operation: :generate)
@@ -84,6 +88,33 @@ module Legion
             }
           rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
             handle_exception(e, level: :warn, operation: :generate_runner_method, generation_id: generation_id)
+            { success: false, reason: :generation_failed, error: e.message }
+          end
+
+          def generate_existing_file(gap:, **opts)
+            return { success: false, reason: :llm_unavailable } unless llm_available?
+
+            target = Array(gap[:target_sources]).first
+            return { success: false, reason: :target_path_missing } unless target.is_a?(Hash)
+
+            generation_id = "gen_edit_#{SecureRandom.hex(8)}"
+            prompt = existing_file_prompt(gap: gap, target: target)
+            response = llm_chat(
+              message: prompt, tools: [], tool_choice: { mode: :none }, debate: false, **opts.slice(*CHAT_OPTIONS),
+              caller: { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap',
+                        operation: 'generate_existing_file',
+                        requested_by: { type: :service, identity: 'codegen', credential: :internal } }
+            )
+            code = response_content(response: response)
+            return { success: false, reason: :llm_empty_response } unless code
+
+            {
+              success: true, generation_id: generation_id, gap_id: gap[:id], gap_type: gap[:type],
+              tier: :existing_file, file_path: write_generated_file(generation_id, code),
+              target_path: target[:path], code: code
+            }
+          rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+            handle_exception(e, level: :warn, operation: :generate_existing_file, generation_id: generation_id)
             { success: false, reason: :generation_failed, error: e.message }
           end
 
@@ -201,6 +232,20 @@ module Legion
               - Keep it minimal and focused
 
               Return ONLY the Ruby code, no markdown fencing.
+            PROMPT
+          end
+
+          def existing_file_prompt(gap:, target:)
+            <<~PROMPT
+              Edit the existing Ruby file below to fix the reported GitHub issue.
+              Return ONLY the complete revised file, with no markdown fencing or explanation.
+              Preserve the relative path, module structure, public APIs, and frozen-string-literal comment.
+              Issue requirement: #{gap[:intent]}
+              Reproduction and failing scenario:
+              #{gap[:repro]}
+              Target file: #{target[:path]}
+              Existing file:
+              #{target[:source]}
             PROMPT
           end
 
