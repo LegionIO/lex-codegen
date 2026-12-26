@@ -298,6 +298,13 @@ in its result. The companion is one pending RSpec example until a reviewer
 provides an input and an expected result. Empty model output returns
 `reason: :llm_empty_response` before either file is written.
 
+Pass `max_tokens: 65_536` to `generate(gap:)`, `generate_runner_method(gap:)`
+or `implement_stub(file_path:, context:)` to request that output budget from
+the native host. Codegen forwards the value unchanged and applies no aggregate
+request or token cap. Omitting `max_tokens` leaves the host default unchanged;
+the host and selected model still enforce their own limits. Complex gaps use
+template scaffolding rather than a model request.
+
 The separate `AutoFix` runner logs `action=gaia_llm_call` at the same level
 immediately before a chat attempt. Its marker carries input byte and message
 counts, with the numeric task ID when supplied. The marker omits source,

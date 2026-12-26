@@ -32,12 +32,12 @@ module Legion
             - Do not add new comments unless the logic is non-obvious; keep existing comments (including `# frozen_string_literal: true` on line 1)
           INSTRUCTIONS
 
-          def generate(gap:, **)
+          def generate(gap:, **opts)
             tier = Legion::Extensions::Codegen::Helpers::TierClassifier.classify(gap: gap)
 
             case tier
             when :simple
-              generate_runner_method(gap: gap)
+              generate_runner_method(gap: gap, **opts.slice(:max_tokens))
             when :complex
               generate_full_extension(gap: gap)
             else
@@ -48,7 +48,7 @@ module Legion
             { success: false, reason: :generation_error, error: e.message }
           end
 
-          def generate_runner_method(gap:, **)
+          def generate_runner_method(gap:, **opts)
             return { success: false, reason: :llm_unavailable } unless llm_available?
 
             generation_id = "gen_#{SecureRandom.hex(8)}"
@@ -57,7 +57,7 @@ module Legion
             log.unknown 'action=gaia_llm_call source=lex-codegen operation=generate_runner_method api=chat ' \
                         "input_bytes=#{prompt.bytesize} generation_id=#{generation_id}"
             response = llm_chat(
-              message: prompt, tools: [], tool_choice: { mode: :none }, debate: false,
+              message: prompt, tools: [], tool_choice: { mode: :none }, debate: false, **opts.slice(:max_tokens),
               caller: { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap', operation: 'generate_runner_method',
                         requested_by: { type: :service, identity: 'codegen', credential: :internal } }
             )
@@ -111,7 +111,7 @@ module Legion
             { success: false, reason: :scaffold_failed, error: e.message }
           end
 
-          def implement_stub(file_path:, context:, **)
+          def implement_stub(file_path:, context:, **opts)
             return { success: false, reason: :llm_unavailable } unless llm_available?
             return { success: false, reason: :path_not_allowed } unless allowed_stub_path?(file_path)
 
@@ -122,6 +122,7 @@ module Legion
                         "input_bytes=#{prompt.bytesize} extension=#{context[:name]}"
             response = llm_chat(
               message: prompt, system: STUB_IMPLEMENTATION_INSTRUCTIONS, tools: [], tool_choice: { mode: :none }, debate: false,
+              **opts.slice(:max_tokens),
               caller: { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap', operation: 'implement_stub',
                         requested_by: { type: :service, identity: 'codegen', credential: :internal } }
             )

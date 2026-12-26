@@ -101,6 +101,26 @@ RSpec.describe Legion::Extensions::Codegen::Runners::FromGap do
         expect(logged).to have_received(:unknown).once.with(a_string_including('operation=generate_runner_method', result[:generation_id]))
       end
 
+      it 'forwards an explicit max_tokens override unchanged' do
+        result = runner.generate_runner_method(gap: gap, max_tokens: 65_536)
+
+        expect(result).to include(success: true)
+        expect(chat).to have_received(:call).once.with(hash_including(max_tokens: 65_536))
+      end
+
+      it 'leaves max_tokens absent when the caller omits it' do
+        runner.generate_runner_method(gap: gap)
+
+        expect(chat).to have_received(:call).once.with(hash_not_including(:max_tokens))
+      end
+
+      it 'forwards max_tokens through generate' do
+        result = runner.generate(gap: gap, max_tokens: 65_536)
+
+        expect(result).to include(success: true)
+        expect(chat).to have_received(:call).once.with(hash_including(max_tokens: 65_536))
+      end
+
       it 'uses canonical message content for the proposed runner' do
         allow(chat).to receive(:call).and_return(Data.define(:message).new({ content: 'candidate' }))
         expect(runner.generate(gap: gap)).to include(success: true, code: 'candidate')
@@ -238,6 +258,13 @@ generation_id: a_string_starting_with('gen_'))
         expect(result[:success]).to be true
         expect(result[:code]).to include('module Example')
         expect(result[:file_path]).to eq(stub_file.path)
+      end
+
+      it 'forwards an explicit max_tokens override to stub implementation' do
+        result = runner.implement_stub(file_path: stub_file.path, context: context, max_tokens: 65_536)
+
+        expect(result).to include(success: true)
+        expect(chat).to have_received(:call).once.with(hash_including(max_tokens: 65_536))
       end
 
       it 'reads the stub file' do

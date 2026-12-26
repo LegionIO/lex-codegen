@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.21] - 2026-12-25
+
+### Fixed
+
+- Preserve explicit `max_tokens` in native gap generation and stub implementation, including 65,536-token requests, instead of silently discarding the caller's output budget. Calls without the option retain the host default.
+
 ## [0.2.20] - 2026-12-25
 
 ### Added
