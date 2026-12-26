@@ -8,14 +8,14 @@ module Legion
           TEMPLATE_TYPES = %i[gemspec gemfile rubocop ci rspec gitignore license version entry_point spec_helper runner client].freeze
           DEFAULT_RUBY_VERSION = '3.4'
           DEFAULT_LICENSE      = 'MIT'
-          DEFAULT_AUTHOR       = 'Esity'
-          DEFAULT_EMAIL        = 'matthewdiverson@gmail.com'
+          DEFAULT_AUTHOR       = 'LegionIO contributors'
+          DEFAULT_EMAIL        = 'contributors@example.com'
           DEFAULT_GEM_VERSION  = '0.1.0'
 
-          GEMSPEC_TEMPLATE = <<~'ERB'
+          GEMSPEC_TEMPLATE = <<~ERB
             # frozen_string_literal: true
 
-            require_relative 'lib/legion/extensions/<%= gem_name_underscored %>/version'
+            require File.expand_path('lib/legion/extensions/<%= gem_name_underscored %>/version', __dir__)
 
             Gem::Specification.new do |spec|
               spec.name          = '<%= gem_name %>'
@@ -24,7 +24,7 @@ module Legion
               spec.email         = ['<%= email %>']
 
               spec.summary       = 'Legion::Extensions::<%= module_name %>'
-              spec.description   = '<%= description %>'
+              spec.description   = <%= Legion::Extensions::Codegen::Helpers::TemplateEngine.ruby_string_literal(value: description) %>
               spec.homepage      = 'https://github.com/LegionIO/<%= gem_name %>'
               spec.license       = '<%= license %>'
               spec.required_ruby_version = '>= <%= ruby_version %>'
@@ -36,12 +36,10 @@ module Legion
               spec.metadata['bug_tracker_uri']       = 'https://github.com/LegionIO/<%= gem_name %>/issues'
               spec.metadata['rubygems_mfa_required'] = 'true'
 
-              spec.files = Dir.chdir(File.expand_path(__dir__)) do
-                `git ls-files -z`.split("\x0").reject { |f| f.match(%r{^(test|spec|features)/}) }
-              end
+              spec.files = Dir.glob('{lib/**/*.rb,LICENSE}', base: __dir__)
               spec.require_paths = ['lib']
 
-              spec.add_dependency 'legionio'
+              spec.add_dependency 'legion-logging', '>= 1.5.0'
             <% extra_deps.each do |dep| -%>
               spec.add_dependency '<%= dep %>'
             <% end -%>
@@ -66,66 +64,22 @@ module Legion
               gem 'rspec', '~> 3.13'
               gem 'rspec_junit_formatter'
               gem 'rubocop', '~> 1.75'
+              gem 'rubocop-legion', '~> 0.1', require: false
               gem 'rubocop-rspec'
               gem 'simplecov'
             end
           ERB
 
           RUBOCOP_TEMPLATE = <<~ERB
+            inherit_gem:
+              rubocop-legion: config/lex.yml
+
             AllCops:
               TargetRubyVersion: <%= ruby_version %>
-              NewCops: enable
-              SuggestExtensions: false
 
-            Layout/LineLength:
-              Max: 160
-
-            Layout/SpaceAroundEqualsInParameterDefault:
-              EnforcedStyle: space
-
-            Layout/HashAlignment:
-              EnforcedHashRocketStyle: table
-              EnforcedColonStyle: table
-
-            Metrics/MethodLength:
-              Max: 50
-
-            Metrics/ClassLength:
-              Max: 1500
-
-            Metrics/ModuleLength:
-              Max: 1500
-
-            Metrics/BlockLength:
-              Max: 40
-
-            Metrics/AbcSize:
-              Max: 60
-
-            Metrics/CyclomaticComplexity:
-              Max: 15
-
-            Metrics/PerceivedComplexity:
-              Max: 17
-
-            Style/Documentation:
-              Enabled: false
-
-            Style/SymbolArray:
-              Enabled: true
-
-            Style/FrozenStringLiteralComment:
-              Enabled: true
-              EnforcedStyle: always
-
-            Naming/FileName:
-              Enabled: false
-
-            Naming/PredicateMethod:
-              Enabled: false
-
-            Naming/PredicatePrefix:
-              Enabled: false
+            # The client includes the runner's public instance methods.
+            Style/ModuleFunction:
+              EnforcedStyle: extend_self
           ERB
 
           CI_TEMPLATE = <<~ERB
@@ -151,6 +105,8 @@ module Legion
             /pkg/
             /spec/reports/
             /tmp/
+            Gemfile.lock
+            *.gem
 
             # rspec failure tracking
             .rspec_status
@@ -196,20 +152,19 @@ module Legion
             # frozen_string_literal: true
 
             require 'securerandom'
-            require_relative '<%= gem_name_underscored %>/version'
-            require_relative '<%= gem_name_underscored %>/helpers/constants'
+            require 'legion/extensions/<%= gem_name_underscored %>/version'
             <% helpers.each do |h| -%>
-            require_relative '<%= gem_name_underscored %>/helpers/<%= h %>'
+            require 'legion/extensions/<%= gem_name_underscored %>/helpers/<%= h %>'
             <% end -%>
             <% runner_names.each do |r| -%>
-            require_relative '<%= gem_name_underscored %>/runners/<%= r %>'
+            require 'legion/extensions/<%= gem_name_underscored %>/runners/<%= r %>'
             <% end -%>
-            require_relative '<%= gem_name_underscored %>/client'
+            require 'legion/extensions/<%= gem_name_underscored %>/client'
 
             module Legion
               module Extensions
                 module <%= module_name %>
-                  extend Legion::Extensions::Core if Legion::Extensions.const_defined? :Core
+                  extend Legion::Extensions::Core if Legion::Extensions.const_defined?(:Core, false)
                 end
               end
             end
@@ -221,18 +176,6 @@ module Legion
             require 'bundler/setup'
             require 'legion/extensions/<%= gem_name_underscored %>'
 
-            # Stub Legion::Logging when running standalone
-            unless defined?(Legion::Logging)
-              module Legion
-                module Logging
-                  def self.info(*); end
-                  def self.debug(*); end
-                  def self.warn(*); end
-                  def self.error(*); end
-                end
-              end
-            end
-
             RSpec.configure do |config|
               config.example_status_persistence_file_path = '.rspec_status'
               config.disable_monkey_patching!
@@ -243,17 +186,20 @@ module Legion
           RUNNER_TEMPLATE = <<~ERB
             # frozen_string_literal: true
 
+            require 'legion/logging'
+
             module Legion
               module Extensions
                 module <%= module_name %>
                   module Runners
                     module <%= runner_class %>
+                      include Legion::Logging::Helper
+
                       extend self
             <% methods.each do |m| -%>
 
-                      def <%= m[:name] %>(<%= m[:params].join(', ') %><%= m[:params].empty? ? '**' : ', **' %>)
-                        log.debug "[<%= gem_name_underscored %>] <%= m[:name] %> called"
-                        { success: true }
+                      def <%= m[:name] %>(<%= [*Legion::Extensions::Codegen::Helpers::TemplateEngine.keyword_parameters(params: m[:params]), '**'].join(', ') %>)
+                        raise NotImplementedError, 'Implement <%= m[:name] %> before registration'
                       end
             <% end -%>
                     end
@@ -271,7 +217,7 @@ module Legion
                 module <%= module_name %>
                   class Client
             <% runner_names.each do |r| -%>
-                    include Runners::<%= r.split('_').map(&:capitalize).join %>
+                    include Legion::Extensions::<%= module_name %>::Runners::<%= r.split('_').map(&:capitalize).join %>
             <% end -%>
 
                     def initialize(base_path: Dir.pwd)

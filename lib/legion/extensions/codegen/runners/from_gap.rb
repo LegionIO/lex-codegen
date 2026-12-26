@@ -2,6 +2,10 @@
 
 require 'securerandom'
 require 'fileutils'
+require 'timeout'
+require 'legion/logging'
+require 'legion/settings'
+require 'legion/extensions/codegen/helpers/tier_classifier'
 
 module Legion
   module Extensions
@@ -10,6 +14,8 @@ module Legion
         module FromGap
           include Legion::Logging::Helper
           extend self
+
+          CHAT_OPTIONS = %i[provider instance model maximum_attempts max_tokens].freeze
 
           STUB_IMPLEMENTATION_INSTRUCTIONS = <<~INSTRUCTIONS
             You are a Ruby code generator for LegionIO cognitive extensions.
@@ -28,37 +34,40 @@ module Legion
             - Do not add new comments unless the logic is non-obvious; keep existing comments (including `# frozen_string_literal: true` on line 1)
           INSTRUCTIONS
 
-          def generate(gap:, **)
-            tier = Helpers::TierClassifier.classify(gap: gap)
+          def generate(gap:, **opts)
+            tier = Legion::Extensions::Codegen::Helpers::TierClassifier.classify(gap: gap)
 
             case tier
             when :simple
-              generate_runner_method(gap: gap)
+              generate_runner_method(gap: gap, **opts.slice(*CHAT_OPTIONS))
             when :complex
               generate_full_extension(gap: gap)
             else
               { success: false, reason: :unknown_tier, tier: tier }
             end
-          rescue StandardError => e
-            log.warn("generate failed: #{e.message}")
+          rescue IOError, SystemCallError, Timeout::Error => e
+            handle_exception(e, level: :warn, operation: :generate)
             { success: false, reason: :generation_error, error: e.message }
           end
 
-          def generate_runner_method(gap:)
+          def generate_runner_method(gap:, **opts)
             return { success: false, reason: :llm_unavailable } unless llm_available?
 
             generation_id = "gen_#{SecureRandom.hex(8)}"
             prompt = build_runner_prompt(gap)
 
-            response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
-              messages: [{ role: 'user', content: prompt }],
-              caller:   { source: 'lex-codegen', component: 'from_gap', operation: 'generate_runner_method' }
+            log.unknown 'action=gaia_llm_call source=lex-codegen operation=generate_runner_method api=chat ' \
+                        "input_bytes=#{prompt.bytesize} generation_id=#{generation_id}"
+            response = llm_chat(
+              message: prompt, tools: [], tool_choice: { mode: :none }, debate: false, **opts.slice(*CHAT_OPTIONS),
+              caller: { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap', operation: 'generate_runner_method',
+                        requested_by: { type: :service, identity: 'codegen', credential: :internal } }
             )
 
-            code = response&.content
-            return { success: false, reason: :llm_empty_response } if code.nil? || code.empty?
+            code = response_content(response: response)
+            return { success: false, reason: :llm_empty_response } unless code
 
-            spec_code = generate_companion_spec(gap, code)
+            spec_code = generate_companion_spec
             file_path = write_generated_file(generation_id, code)
             spec_path = write_generated_file("#{generation_id}_spec", spec_code)
 
@@ -73,15 +82,15 @@ module Legion
               code:          code,
               spec_code:     spec_code
             }
-          rescue StandardError => e
-            log.warn("generate_runner_method failed: #{e.message}")
+          rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+            handle_exception(e, level: :warn, operation: :generate_runner_method, generation_id: generation_id)
             { success: false, reason: :generation_failed, error: e.message }
           end
 
-          def generate_full_extension(gap:)
+          def generate_full_extension(gap:, **)
             name = derive_extension_name(gap[:intent])
 
-            result = Runners::Generate.scaffold_extension(
+            result = Legion::Extensions::Codegen::Runners::Generate.scaffold_extension(
               name:           name,
               module_name:    camelize(name),
               description:    "Auto-generated extension for: #{gap[:intent]}",
@@ -99,39 +108,58 @@ module Legion
               file_path:     result[:path],
               extension:     name
             }
-          rescue StandardError => e
-            log.warn("generate_full_extension failed: #{e.message}")
+          rescue IOError, SystemCallError, Timeout::Error => e
+            handle_exception(e, level: :warn, operation: :generate_full_extension)
             { success: false, reason: :scaffold_failed, error: e.message }
           end
 
-          def implement_stub(file_path:, context:)
+          def implement_stub(file_path:, context:, **opts)
             return { success: false, reason: :llm_unavailable } unless llm_available?
             return { success: false, reason: :path_not_allowed } unless allowed_stub_path?(file_path)
 
             stub_content = ::File.read(file_path)
             prompt = stub_implementation_prompt(stub_content, context)
 
-            response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
-              messages: [
-                { role: 'system', content: STUB_IMPLEMENTATION_INSTRUCTIONS },
-                { role: 'user', content: prompt }
-              ],
-              caller:   { source: 'lex-codegen', component: 'from_gap', operation: 'implement_stub' }
+            log.unknown 'action=gaia_llm_call source=lex-codegen operation=implement_stub api=chat ' \
+                        "input_bytes=#{prompt.bytesize} extension=#{context[:name]}"
+            response = llm_chat(
+              message: prompt, system: STUB_IMPLEMENTATION_INSTRUCTIONS, tools: [], tool_choice: { mode: :none }, debate: false,
+              **opts.slice(*CHAT_OPTIONS),
+              caller: { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap', operation: 'implement_stub',
+                        requested_by: { type: :service, identity: 'codegen', credential: :internal } }
             )
 
-            code = extract_code(response&.content)
+            code = extract_code(response_content(response: response))
             return { success: false, reason: :llm_empty_response } if code.nil? || code.strip.empty?
 
             { success: true, code: code, file_path: file_path }
-          rescue StandardError => e
-            log.warn("implement_stub failed: #{e.message}")
+          rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+            handle_exception(e, level: :warn, operation: :implement_stub)
             { success: false, reason: :generation_error, error: e.message }
           end
 
           private
 
           def llm_available?
-            defined?(Legion::LLM) && Legion::LLM.respond_to?(:chat)
+            # The host can load its optional LLM after Codegen. Version 0.16.61
+            # introduced one-shot keyword chat with tool and debate options.
+            return false unless defined?(Legion::LLM::Helper) && defined?(Legion::LLM::VERSION)
+            return false if Gem::Version.new(Legion::LLM::VERSION) < Gem::Version.new('0.16.61')
+
+            extend Legion::LLM::Helper unless is_a?(Legion::LLM::Helper)
+            llm_connected?
+          end
+
+          def response_content(response:)
+            # Native Data responses expose a message hash. Older adapters return
+            # either a content hash or an object with a content reader.
+            text = case response
+                   in { message: message } then message[:content] if message.is_a?(Hash)
+                   in { content: content } then content
+                   in Hash | nil then nil
+                   else response.content
+                   end
+            text if text.is_a?(String) && text.valid_encoding? && !text.strip.empty?
           end
 
           def allowed_stub_path?(file_path)
@@ -140,7 +168,7 @@ module Legion
             begin
               allowed_root = ::File.realpath(output_dir)
             rescue Errno::ENOENT, Errno::EACCES => e
-              log.debug("realpath fallback for output_dir: #{e.message}")
+              handle_exception(e, level: :warn, operation: :resolve_output_dir)
               allowed_root = ::File.expand_path(output_dir)
             end
 
@@ -150,7 +178,7 @@ module Legion
 
               resolved = ::File.realpath(file_path)
             rescue Errno::ENOENT, Errno::EACCES => e
-              log.debug("path resolution failed for #{file_path}: #{e.message}")
+              handle_exception(e, level: :warn, operation: :resolve_stub_path, file_path: file_path)
               return false
             end
 
@@ -176,14 +204,12 @@ module Legion
             PROMPT
           end
 
-          def generate_companion_spec(gap, _code)
+          def generate_companion_spec
             <<~SPEC
               # frozen_string_literal: true
 
-              RSpec.describe 'Generated handler for #{gap[:intent]}' do
-                it 'is defined' do
-                  expect(true).to be true
-                end
+              RSpec.describe 'Generated handler' do
+                it 'needs a reviewed example with an input and expected result'
               end
             SPEC
           end
@@ -197,15 +223,10 @@ module Legion
           end
 
           def output_dir
-            if defined?(Legion::Settings)
-              Legion::Settings.dig(:codegen, :self_generate, :runner_method, :output_dir) || default_output_dir
-            else
-              default_output_dir
-            end
-          end
-
-          def default_output_dir
-            File.expand_path('~/.legionio/generated/runners')
+            # The optional LLM host ships MCP, which owns this shared path.
+            # Avoid loading its settings for standalone template and validation calls.
+            require 'legion/mcp/settings'
+            ::File.expand_path(Legion::Settings[:codegen][:self_generate][:runner_method][:output_dir])
           end
 
           def derive_extension_name(intent)

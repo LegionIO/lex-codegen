@@ -1,5 +1,78 @@
 # Changelog
 
+## [0.2.22] - 2026-12-25
+
+### Fixed
+
+- Forward explicit provider, instance, model and attempt constraints alongside the native gap and stub generation token budget. Unpinned calls still use the host's routing policy.
+
+## [0.2.21] - 2026-12-25
+
+### Fixed
+
+- Preserve explicit `max_tokens` in native gap generation and stub implementation, including 65,536-token requests, instead of silently discarding the caller's output budget. Calls without the option retain the host default.
+
+## [0.2.20] - 2026-12-25
+
+### Added
+
+- Opt-in nested statement selection and replacement for unique one-line statements in explicit `if` and `unless` branches, preserving the enclosing method and rejecting block or grammar-escaping edits.
+
+## [0.2.19] - 2026-12-25
+
+### Added
+
+- Select and replace one explicitly approved method body through the local client, binding the complete source, method span, literal region and Prism body digests. Preserve the original signature, method delimiters and all surrounding bytes while allowing multiline body replacements.
+- Reject stale, ambiguous, unsupported and escaping method edits without changing existing single-statement eligibility or loading proposed code.
+
+## [0.2.18] - 2026-12-25
+
+### Fixed
+
+- Render plain gemspec descriptions with single quotes so native scaffolds pass the shared string-literal check. Preserve quotes, backslashes, interpolation text, control characters and Unicode as inert Ruby string values.
+
+## [0.2.17] - 2026-12-24
+
+### Added
+
+- Let the local client offer method-name replacements for a single direct call at an approved line, including inside a conditional. Keep the receiver and arguments intact and reject ambiguous statements.
+
+## [0.2.16] - 2026-12-24
+
+### Fixed
+
+- Persist AutoFix records through the current SQLite store. Require `legion-data` 1.11.12 or later for scoped local models. Report failed writes without issuing an ID, and distinguish a failed read from an empty store.
+- Resolve AutoFix runner classes to the same snake_case paths used by Codegen. Split CamelCase names, acronyms and digit boundaries before lowercasing.
+- Record each AutoFix chat attempt through Legion logging with message and input byte counts and the numeric task ID when present. Keep source and backtraces out of the call marker. Report original exceptions and propagate programming errors.
+
+### Added
+
+- Present a bounded set of exact Ruby block or method excerpts for one ambiguous in-memory edit. Require a separate selection and a unique original excerpt before applying a replacement.
+- Allow a single statement inside a selected block to be replaced or followed by one new statement. Preserve the surrounding source and verify the remaining statements still parse the same way.
+- Select a single statement directly from a verified failure location in an approved source map. Reject ambiguous blocks and partial lines.
+
+## [0.2.15] - 2026-12-24
+
+### Added
+
+- Assemble non-overlapping replacements against an approved in-memory Ruby source map through the local client. Validate syntax with Prism and reject empty changes without writing or loading proposed code.
+
+## [0.2.14] - 2026-12-23
+
+### Fixed
+- Submit the complete gap or stub prompt through the optional host's native `llm_chat` helper. Read canonical message content and legacy content replies in one call.
+- Reject blank replies before writing files. Preserve the existing file checks and leave stub changes to the caller after review.
+- Record model attempts and operational exceptions with the Legion logging helpers. Programming errors now reach the caller.
+- Honor the client output directory and require only scaffold files that exist. Load native logging for standalone runners and align generated keyword arguments with their specs.
+- Preserve quotes in gem descriptions. Validate entry points, local imports and gemspec assignments without loading proposed Ruby code.
+
+### Changed
+- Require `legion-logging` 1.5.0 or later for tagged logging and exception handling. Model operations use `legion-llm` 0.16.61 or later when available. Non-model operations retain a standalone bundle.
+- Include the supplied category and runner name in scaffold and spec logs while preserving both keywords.
+- Resolve model output under MCP's registered `codegen.self_generate.runner_method.output_dir`, including home-relative paths. Standalone templates and validation do not load MCP.
+- Generate a pending companion example for a gap until a reviewer supplies a behavioral check. New scaffold methods raise `NotImplementedError` and the generated suite exercises them.
+- Scaffolds use the shared LEX RuboCop configuration, generic author details and the native `legion-logging` dependency.
+
 ## [0.2.13] - 2026-03-30
 
 ### Changed

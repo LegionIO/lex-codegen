@@ -3,8 +3,8 @@
 RSpec.describe Legion::Extensions::Codegen::Helpers::SpecGenerator do
   subject(:gen) { described_class.new }
 
-  let(:module_name)   { 'Wonder' }
-  let(:runner_name)   { 'detect_gaps' }
+  let(:module_name) { 'Wonder' }
+  let(:runner_name) { 'detect_gaps' }
   let(:methods) do
     [
       { name: 'detect_gaps',  params: ['prior_results: {}'] },
