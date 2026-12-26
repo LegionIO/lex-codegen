@@ -435,6 +435,17 @@ generation_id: a_string_starting_with('gen_'))
       expect(result).to include(success: true, target_path: 'lib/legion/crypt/vault/leases.rb')
     end
 
+    it 'announces sibling API removals and additions in the contract' do
+      contract = runner.send(:sibling_api_contract, [
+                               { path: 'lib/legion/crypt/vault.rb', source: vault_source,
+                                 api_removed: %w[publish_entitled?], api_added: %w[consumer_update_mutex] }
+                             ])
+
+      expect(contract).to include('REMOVED these previously defined methods: publish_entitled?')
+      expect(contract).to include('Do not call them')
+      expect(contract).to include('ADDED these new methods: consumer_update_mutex')
+    end
+
     it 'rejects a proposal that is not valid Ruby' do
       truncated = "#{leases_source.lines.first(10).join}if\n  :incomplete"
       allow(chat).to receive(:call).and_return({ message: { content: truncated } })
