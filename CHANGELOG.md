@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.24] - 2026-12-27
+
+### Fixed
+
+- Scope the statement editor's complexity directive to the edited method so the current shared RuboCop rules pass.
+
 ## [0.2.23] - 2026-12-26
 
 ### Fixed

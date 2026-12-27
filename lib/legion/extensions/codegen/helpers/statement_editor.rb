@@ -87,7 +87,7 @@ module Legion
             { success: true, statements: statements }
           end
 
-          # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+          # rubocop:disable-next Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
           def edit_statement(sources:, region:, statement_id:, operation:, code:, nested: false, **)
             return { success: false, reason: :invalid_operation } if nested && operation != 'replace'
             return { success: false, reason: :invalid_operation } unless %w[replace insert_after].include?(operation)
@@ -122,7 +122,6 @@ module Legion
 
             { success: true, edit: edit }
           end
-          # rubocop:enable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
 
           private
 
