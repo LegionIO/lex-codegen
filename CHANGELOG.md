@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.23] - 2026-12-26
+
+### Fixed
+
+- Nested statement preservation shares the region-relative offset with construction, bounds-checked against the excerpt. Out-of-excerpt targets return a failure hash instead of raising. Replacement bytes are kept literal through the block-form `sub` in both paths.
+
 ## [0.2.22] - 2026-12-25
 
 ### Fixed

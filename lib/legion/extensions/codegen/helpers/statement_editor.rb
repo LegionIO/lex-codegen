@@ -87,6 +87,7 @@ module Legion
             { success: true, statements: statements }
           end
 
+          # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
           def edit_statement(sources:, region:, statement_id:, operation:, code:, nested: false, **)
             return { success: false, reason: :invalid_operation } if nested && operation != 'replace'
             return { success: false, reason: :invalid_operation } unless %w[replace insert_after].include?(operation)
@@ -104,6 +105,8 @@ module Legion
 
             replacement = code.strip
             after = revised_block(region: region, target: target, operation: operation, code: replacement)
+            return { success: false, reason: :invalid_location } unless after
+
             edit = region.slice(:path, :before).merge(after: after)
             result = apply_proposal(sources: sources, edits: [edit])
             return result unless result[:success]
@@ -111,8 +114,7 @@ module Legion
             revised = region.merge(before: after, last_line: region[:last_line] + (operation == 'insert_after' ? 1 : 0))
             updated = region_body(sources: result[:sources], region: revised, unique: false, nested: nested)
             preserved = if nested
-                          updated && preserved_nested?(before: region[:before], after: after, target: target,
-                                                        first_line: region[:first_line], code: replacement)
+                          updated && preserved_nested?(after: after, region: region, target: target, code: replacement)
                         else
                           preserved?(before: body, after: updated, target: target, operation: operation, code: replacement)
                         end
@@ -120,6 +122,7 @@ module Legion
 
             { success: true, edit: edit }
           end
+          # rubocop:enable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
 
           private
 
@@ -246,6 +249,8 @@ module Legion
           def revised_block(region:, target:, operation:, code:)
             lines = region[:before].lines
             index = target[:line] - region[:first_line]
+            return unless index.between?(0, lines.size - 1)
+
             line = lines.fetch(index)
             if operation == 'replace'
               lines[index] = line.sub(target[:text]) { code }
@@ -270,14 +275,17 @@ module Legion
             end
           end
 
-          def preserved_nested?(before:, after:, target:, first_line:, code:)
-            before_lines = before.lines
+          def preserved_nested?(after:, region:, target:, code:)
+            before_lines = region[:before].lines
             after_lines = after.lines
             return false unless before_lines.size == after_lines.size
 
-            index = target[:line] - first_line
+            # Construction and preservation share the region-relative offset.
+            index = target[:line] - region[:first_line]
+            return false unless index.between?(0, before_lines.size - 1)
+
             expected = before_lines.dup
-            expected[index] = before_lines.fetch(index).sub(target[:text], code)
+            expected[index] = before_lines.fetch(index).sub(target[:text]) { code }
             expected == after_lines
           end
         end
