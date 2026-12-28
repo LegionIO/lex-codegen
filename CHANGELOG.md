@@ -7,6 +7,7 @@
 - Project bounded retry diagnostics into existing-file requests without altering the original target, issue or sibling context.
 - Separate sibling declaration projection from returned-proposal validation and flatten captured accessor declarations before splitting their names.
 - Keep statement selection and preservation checks intact without relying on a version-specific RuboCop directive.
+- Compile SQLite from source on Ruby 4.1 previews to avoid incompatible prebuilt Ruby ABI binaries in CI.
 
 ## [0.2.24] - 2026-12-27
 
