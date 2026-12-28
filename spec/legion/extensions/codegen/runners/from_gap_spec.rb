@@ -436,10 +436,10 @@ generation_id: a_string_starting_with('gen_'))
     end
 
     it 'announces sibling API removals and additions in the contract' do
-      contract = runner.send(:sibling_api_contract, [
-                               { path: 'lib/legion/crypt/vault.rb', source: vault_source,
-                                 api_removed: %w[publish_entitled?], api_added: %w[consumer_update_mutex] }
-                             ])
+      require 'legion/extensions/codegen/helpers/sibling_context'
+      siblings = [{ path: 'lib/legion/crypt/vault.rb', source: vault_source,
+                    api_removed: %w[publish_entitled?], api_added: %w[consumer_update_mutex] }]
+      contract = Legion::Extensions::Codegen::Helpers::SiblingContext.sibling_api_contract(siblings: siblings)
 
       expect(contract).to include('REMOVED these previously defined methods: publish_entitled?')
       expect(contract).to include('Do not call them')

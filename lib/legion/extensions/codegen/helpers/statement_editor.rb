@@ -87,7 +87,6 @@ module Legion
             { success: true, statements: statements }
           end
 
-          # rubocop:disable-next Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
           def edit_statement(sources:, region:, statement_id:, operation:, code:, nested: false, **)
             return { success: false, reason: :invalid_operation } if nested && operation != 'replace'
             return { success: false, reason: :invalid_operation } unless %w[replace insert_after].include?(operation)
@@ -96,11 +95,7 @@ module Legion
             body = region_body(sources: sources, region: region, nested: nested)
             return { success: false, reason: :invalid_region } unless body
 
-            target = if nested
-                       nested_statement(body: body, region: region)
-                     else
-                       statement_choices(body: body, region: region).find { |choice| choice[:id] == statement_id }
-                     end
+            target = edit_target(body: body, region: region, statement_id: statement_id, nested: nested)
             return { success: false, reason: :unknown_statement } unless target && target[:id] == statement_id
 
             replacement = code.strip
@@ -124,6 +119,12 @@ module Legion
           end
 
           private
+
+          def edit_target(body:, region:, statement_id:, nested:)
+            return nested_statement(body: body, region: region) if nested
+
+            statement_choices(body: body, region: region).find { |choice| choice[:id] == statement_id }
+          end
 
           def valid_member_names?(names:)
             names.is_a?(Array) && names.size > 1 && names.uniq == names &&

@@ -17,12 +17,14 @@ module Legion
 
           CHAT_OPTIONS = %i[provider instance model maximum_attempts max_tokens].freeze
 
-          # Ruby-level methods any class or module receiver legitimately exposes;
-          # a proposal may call these on a sibling namespace without the file defining them.
-          CROSS_FILE_BUILTIN_METHODS = %w[
-            allocate ancestors clone const_defined? const_get copy dup freeze
-            frozen? instance_method instance_methods method methods new respond_to?
-          ].freeze
+          # Bounded projection of native retry diagnostics from the producer.
+          # Only actually returned status/reason/error/missing_methods are projected;
+          # no author hints, sealed values, or invented prose.
+          FEEDBACK_REASON_LIMIT  = 128
+          FEEDBACK_ERROR_LIMIT   = 4096
+          FEEDBACK_METHOD_LIMIT  = 16
+          FEEDBACK_NAME_LIMIT    = 128
+          FEEDBACK_HISTORY_LIMIT = 3
 
           STUB_IMPLEMENTATION_INSTRUCTIONS = <<~INSTRUCTIONS
             You are a Ruby code generator for LegionIO cognitive extensions.
@@ -121,7 +123,8 @@ module Legion
             syntax_error = ruby_syntax_error(code)
             return { success: false, reason: :invalid_ruby, error: syntax_error } if syntax_error
 
-            missing = cross_file_api_mismatches(code: code, siblings: siblings)
+            require 'legion/extensions/codegen/helpers/sibling_validation'
+            missing = Legion::Extensions::Codegen::Helpers::SiblingValidation.cross_file_api_mismatches(code: code, siblings: siblings)
             return { success: false, reason: :cross_file_api_mismatch, missing_methods: missing } unless missing.empty?
 
             {
@@ -264,77 +267,63 @@ module Legion
               Existing file:
               #{target[:source]}
             PROMPT
+            feedback = repair_feedback_section(gap[:repair_feedback])
+            prompt = "#{prompt}#{feedback}" if feedback
             return prompt if siblings.empty?
 
-            prompt + sibling_api_contract(siblings)
+            require 'legion/extensions/codegen/helpers/sibling_context'
+            prompt + Legion::Extensions::Codegen::Helpers::SiblingContext.sibling_api_contract(siblings: siblings)
           end
 
-          def sibling_api_contract(siblings)
-            entries = siblings.map do |sibling|
-              methods = defined_method_lines(sibling[:source])
-              entry = "Sibling file: #{sibling[:path]}#{"\n#{methods.join("\n")}" unless methods.empty?}"
-              if Array(sibling[:api_removed]).any?
-                entry << "\nThis sibling's earlier proposal REMOVED these previously defined methods: #{Array(sibling[:api_removed]).join(', ')}."
-                entry << ' Do not call them; use only the methods listed above.'
-              end
-              entry << "\nThis sibling's earlier proposal ADDED these new methods: #{Array(sibling[:api_added]).join(', ')}." if Array(sibling[:api_added]).any?
+          def repair_feedback_section(entries)
+            return unless entries.is_a?(Array) && entries.any?
 
-              entry
+            projected = entries.last(FEEDBACK_HISTORY_LIMIT).filter_map { |entry| project_feedback_entry(entry) }
+            return if projected.empty?
+
+            lines = ["Previous repair attempts failed (#{projected.size} prior):"]
+            projected.each do |entry|
+              lines << "  Attempt #{entry[:attempt]}: status=#{entry[:status]} reason=#{entry[:reason]}"
+              lines << "    Error: #{entry[:error]}" if entry[:error]
+              lines << "    Missing methods: #{entry[:missing_methods].join(', ')}" if entry[:missing_methods]&.any?
             end
-            <<~PROMPT
-              This issue spans multiple files. The sibling files below belong to the same change and are read-only context.
-              If your edit calls or references an API owned by a sibling file, use exactly the names and signatures listed for that file.
-              Do not invent, rename, or re-declare sibling methods inside the target file.
-              #{entries.join("\n")}
-            PROMPT
+            "\n#{lines.join("\n")}\n"
           end
 
-          def defined_method_lines(source)
-            source.to_s.lines.grep(/^ *def [A-Za-z_]/).map do |line|
-              line.strip.sub(/\s+\|.*\z/, '')
+          def project_feedback_entry(entry)
+            return unless entry.is_a?(Hash)
+
+            attempt = entry[:attempt]
+            return unless attempt.is_a?(Integer) && attempt.positive?
+
+            reason = safe_utf8_prefix(entry[:reason].to_s, FEEDBACK_REASON_LIMIT)
+            return if reason.empty?
+
+            projected = { attempt: attempt, status: safe_utf8_prefix(entry[:status].to_s, FEEDBACK_REASON_LIMIT), reason: reason }
+
+            error = entry[:error]
+            projected[:error] = safe_utf8_prefix(error.to_s, FEEDBACK_ERROR_LIMIT) if error.is_a?(String) && !error.empty?
+
+            methods = entry[:missing_methods]
+            if methods.is_a?(Array)
+              safe = methods.first(FEEDBACK_METHOD_LIMIT).select { |m| m.is_a?(String) && m.bytesize <= FEEDBACK_NAME_LIMIT && !m.empty? }
+              projected[:missing_methods] = safe unless safe.empty?
             end
+
+            projected
+          end
+
+          def safe_utf8_prefix(text, limit)
+            encoded = text.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+            return encoded if encoded.bytesize <= limit
+
+            truncated = encoded.b[0, limit].force_encoding(Encoding::UTF_8)
+            truncated = truncated.scrub('') unless truncated.valid_encoding?
+            truncated
           end
 
           def sibling_sources(gap)
             Array(gap[:target_sources]).drop(1).select { |entry| entry.is_a?(Hash) && entry[:path].is_a?(String) }
-          end
-
-          # A proposal is incoherent when it calls a method on a sibling file's owner
-          # constant (derived from the file name) that the sibling source does not define.
-          # A provided source is the sibling's own earlier proposal when one exists,
-          # otherwise the file on disk.
-          def cross_file_api_mismatches(code:, siblings:)
-            siblings.filter_map do |sibling|
-              owner = sibling_owner_constant(sibling[:path])
-              next if owner.empty?
-
-              called = cross_file_method_calls(code: code, owner: owner)
-              (called - defined_method_names(sibling[:source]) - CROSS_FILE_BUILTIN_METHODS).uniq
-            end.flatten.compact.uniq
-          end
-
-          def sibling_owner_constant(path)
-            basename = ::File.basename(path.to_s, '.rb')
-            return '' if basename.empty?
-
-            basename.split(/[_-]/).map(&:capitalize).join
-          end
-
-          def cross_file_method_calls(code:, owner:)
-            pattern = /\b(?:[A-Z]\w*::)*#{Regexp.escape(owner)}\.([a-z_]\w*[?!]?)/
-            code.to_s.gsub(/#.*$/, '').scan(pattern).flatten.uniq
-          end
-
-          def defined_method_names(source)
-            text = source.to_s
-            names = text.scan(/^ *def (?:self\.)?([a-z_]\w*[?!]?)/).flatten
-            text.scan(/^ *m?attr_(?:read|write|accessor)s? +(.*)$/).each do |decl|
-              decl.split(',').each do |name|
-                candidate = name.strip.delete_prefix(':')
-                names << candidate if candidate.match?(/\A[a-z_]\w*[?!]?\z/)
-              end
-            end
-            names.uniq
           end
 
           # A truncated or malformed response is a generation failure, never an artifact.
