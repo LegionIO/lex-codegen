@@ -1,23 +1,29 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/codegen/helpers/file_writer'
+require 'legion/extensions/codegen/helpers/spec_generator'
+require 'legion/extensions/codegen/helpers/template_engine'
+
 module Legion
   module Extensions
     module Codegen
       module Runners
         module Generate
+          include Legion::Logging::Helper
           extend self
 
-          def scaffold_extension(name:, module_name:, description:, category: :cognition, # rubocop:disable Lint/UnusedMethodArgument
+          def scaffold_extension(name:, module_name:, description:, category: :cognition,
                                  helpers: [], runner_methods: [], base_path: nil, **)
-            base_path ||= ::Dir.pwd
+            base_path ||= @base_path || ::Dir.pwd
             ext_path   = ::File.join(base_path, "lex-#{name}")
             gem_name   = "lex-#{name}"
             underscored = name.to_s.tr('-', '_')
             runner_names = runner_methods.map { |r| r[:name] }
 
-            engine  = Helpers::TemplateEngine.new
-            writer  = Helpers::FileWriter.new(base_path: ext_path)
-            spec_gen = Helpers::SpecGenerator.new
+            engine  = Legion::Extensions::Codegen::Helpers::TemplateEngine.new
+            writer  = Legion::Extensions::Codegen::Helpers::FileWriter.new(base_path: ext_path)
+            spec_gen = Legion::Extensions::Codegen::Helpers::SpecGenerator.new
 
             variables = build_variables(
               gem_name:     gem_name,
@@ -32,31 +38,25 @@ module Legion
             files = build_scaffold_files(engine, variables, helpers, runner_methods, spec_gen, module_name, underscored, runner_names)
             writer.write_all(files)
 
-            log.info "[codegen] scaffolded #{gem_name} with #{files.size} files at #{ext_path}"
+            log.info "[codegen] scaffolded #{gem_name} with #{files.size} files at #{ext_path} category=#{category}"
             { success: true, path: ext_path, files_created: files.size, name: gem_name }
           rescue ArgumentError => e
+            handle_exception(e, level: :warn, operation: :scaffold_extension, name: name)
             { success: false, error: e.message }
           end
 
           def generate_file(template_type:, output_path:, variables: {}, **)
-            engine = Helpers::TemplateEngine.new
+            engine = Legion::Extensions::Codegen::Helpers::TemplateEngine.new
             content = engine.render(template_type, variables)
             ::FileUtils.mkdir_p(::File.dirname(output_path))
             ::File.write(output_path, content)
             { success: true, path: output_path, bytes: content.bytesize }
           rescue ArgumentError => e
+            handle_exception(e, level: :warn, operation: :generate_file, template_type: template_type)
             { success: false, error: e.message }
           end
 
           private
-
-          def log
-            return Legion::Logging if defined?(Legion::Logging)
-
-            @log ||= Object.new.tap do |nl|
-              %i[debug info warn error fatal].each { |m| nl.define_singleton_method(m) { |*| nil } }
-            end
-          end
 
           def build_variables(gem_name:, underscored:, module_name:, description:, helpers:, runner_names:, extra_deps:)
             {
@@ -64,11 +64,11 @@ module Legion
               gem_name_underscored: underscored,
               module_name:          module_name,
               description:          description,
-              author:               Helpers::Constants::DEFAULT_AUTHOR,
-              email:                Helpers::Constants::DEFAULT_EMAIL,
-              ruby_version:         Helpers::Constants::DEFAULT_RUBY_VERSION,
-              gem_version:          Helpers::Constants::DEFAULT_GEM_VERSION,
-              license:              Helpers::Constants::DEFAULT_LICENSE,
+              author:               Legion::Extensions::Codegen::Helpers::Constants::DEFAULT_AUTHOR,
+              email:                Legion::Extensions::Codegen::Helpers::Constants::DEFAULT_EMAIL,
+              ruby_version:         Legion::Extensions::Codegen::Helpers::Constants::DEFAULT_RUBY_VERSION,
+              gem_version:          Legion::Extensions::Codegen::Helpers::Constants::DEFAULT_GEM_VERSION,
+              license:              Legion::Extensions::Codegen::Helpers::Constants::DEFAULT_LICENSE,
               helpers:              helpers,
               runner_names:         runner_names,
               extra_deps:           extra_deps
@@ -118,9 +118,9 @@ module Legion
           def generate_helper_stub(module_name, helper_name, methods)
             helper_class = helper_name.split('_').map(&:capitalize).join
             method_lines = methods.map do |m|
-              params = Array(m[:params])
-              param_str = params.empty? ? '**' : "#{params.join(', ')}, **"
-              "          def #{m[:name]}(#{param_str})\n            { success: true }\n          end"
+              params = Legion::Extensions::Codegen::Helpers::TemplateEngine.keyword_parameters(params: m[:params])
+              param_str = [*params, '**'].join(', ')
+              "          def #{m[:name]}(#{param_str})\n            raise NotImplementedError, 'Implement #{m[:name]} before registration'\n          end"
             end.join("\n\n")
 
             <<~RUBY
