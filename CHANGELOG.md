@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.27] - 2027-01-01
+
+### Changed
+
+- Dispatch historical subscriptions through their runners. Reconcile delayed managed events against the original Developer operation and immutable assignment/receipt, retaining the four input references and receipt identity in the existing registry.
+- Use the current named local Data model for durable registry rows across reconnects.
+- Record managed reviews without activation or retries and exclude managed rows from boot loading. Unknown or unavailable identity cannot trigger event generation or approval. Explicit standalone generation and review remain supported.
+
+
 ## [0.2.26] - 2027-01-01
 
 ### Added

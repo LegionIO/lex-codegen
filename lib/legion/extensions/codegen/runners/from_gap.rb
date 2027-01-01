@@ -6,6 +6,7 @@ require 'timeout'
 require 'legion/logging'
 require 'legion/settings'
 require 'legion/extensions/codegen/helpers/tier_classifier'
+require 'legion/extensions/codegen/helpers/generated_registry'
 
 module Legion
   module Extensions
@@ -44,7 +45,10 @@ module Legion
           INSTRUCTIONS
 
           def generate(gap: nil, **opts)
-            gap = normalize_gap_event(payload: opts) if gap.nil?
+            registry = Legion::Extensions::Codegen::Helpers::GeneratedRegistry
+            identity = gap || normalize_gap_event(payload: opts).merge(opts.slice(*registry::IDENTITY_FIELDS, :generation_id))
+            return registry.reconcile(generation: identity) if gap.nil? || registry.managed?(generation: identity)
+
             tier = Legion::Extensions::Codegen::Helpers::TierClassifier.classify(gap: gap)
             case gap[:type].to_sym
             when :existing_file
@@ -60,6 +64,8 @@ module Legion
               end
             end
           rescue IOError, SystemCallError, Timeout::Error => e
+            raise if gap.nil? || registry.managed?(generation: identity)
+
             handle_exception(e, level: :warn, operation: :generate)
             { success: false, reason: :generation_error, error: e.message }
           end

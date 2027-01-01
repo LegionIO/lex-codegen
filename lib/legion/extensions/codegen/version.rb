@@ -3,7 +3,7 @@
 module Legion
   module Extensions
     module Codegen
-      VERSION = '0.2.26'
+      VERSION = '0.2.27'
     end
   end
 end

@@ -25,10 +25,25 @@ runners also accept the historical decoded event keywords (`gap_id`, `gap_type`,
 `confidence`, `issues`, `scores`). An explicit envelope takes precedence.
 Gap generation still accepts its existing inference options.
 
-This input support prepares the subscriber migration. Managed Developer receipt
-reconciliation and retirement of legacy generation/loading are incomplete; keep
-the existing subscriptions and delivery configuration until the Developer
-construction route and caller migration are verified.
+The gap and review subscriptions now dispatch through those runners with the native
+Runner lifecycle. Decoded gap events only reconcile existing Developer work; they
+never submit a request or call Construction/Results. Supply the original
+`scope_ref`, `operation_id`, `input_ref`, `input_digest`, `receipt_ref` and
+`receipt_digest`. Codegen reads `ProjectRequest.effect` and the immutable assignment
+through `ProjectRequest.read_material` under the current native task context.
+The assignment digest binds the original source/request and operation; the receipt
+must match that assignment's input, destination, request and declared receipt.
+A match returns `success: false, reason: :shared_construction_required` with the
+original references. Unknown identity and an unavailable optional Developer owner
+remain failures; a skipped task never establishes a construction result.
+
+`GeneratedRegistry.persist` retains these references in the existing row and
+rejects conflicting reuse. Managed reviews record their verdict with
+`activated: false`, without changing approval status, queuing a revision or loading
+source. Managed rows never load on boot. Ambiguous decoded historical reviews are
+held. Explicit standalone gap and review envelopes retain their independent
+behavior; unbound historical rows still require owner reconciliation before a
+managed delivery cutover. No live cutover is implied by these source changes.
 
 ### Check an in-memory proposal
 

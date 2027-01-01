@@ -1,17 +1,27 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/codegen/helpers/generated_registry'
+
 module Legion
   module Extensions
     module Codegen
       module Runners
         module ReviewHandler
+          include Legion::Logging::Helper
           extend self
 
           def handle_verdict(review: nil, **payload)
-            review = normalize_review_event(payload: payload) if review.nil?
+            registry = Legion::Extensions::Codegen::Helpers::GeneratedRegistry
+            event = review.nil?
+            if event
+              review = normalize_review_event(payload: payload).merge(payload.slice(*Legion::Extensions::Codegen::Helpers::GeneratedRegistry::IDENTITY_FIELDS))
+            end
             generation_id = review[:generation_id]
-            record = Helpers::GeneratedRegistry.get(id: generation_id)
+            record = registry.get(id: generation_id)
             return { success: false, reason: :not_found, generation_id: generation_id } unless record
+
+            return registry.review(id: generation_id, review: review) if registry.managed?(generation: record) || registry.managed?(generation: review)
+            return { success: false, reason: :unknown_identity, generation_id: generation_id, activated: false } if event
 
             case review[:verdict]
             when :approve
@@ -24,6 +34,9 @@ module Legion
               { success: false, reason: :unknown_verdict, verdict: review[:verdict] }
             end
           rescue StandardError => e
+            raise if event || registry.managed?(generation: record || review)
+
+            handle_exception(e, level: :warn, operation: :handle_verdict)
             { success: false, reason: :handler_error, error: e.message }
           end
 
@@ -39,14 +52,6 @@ module Legion
             }
           end
 
-          def log
-            return Legion::Logging if defined?(Legion::Logging)
-
-            @log ||= Object.new.tap do |nl|
-              %i[debug info warn error fatal].each { |m| nl.define_singleton_method(m) { |*| nil } }
-            end
-          end
-
           def approve(record, review)
             Helpers::GeneratedRegistry.update_status(id: record[:id], status: 'approved')
 
@@ -54,7 +59,7 @@ module Legion
               begin
                 Kernel.load(record[:file_path])
               rescue StandardError => e
-                log.warn("ReviewHandler: load failed: #{e.message}")
+                handle_exception(e, level: :warn, operation: :approve)
               end
             end
 

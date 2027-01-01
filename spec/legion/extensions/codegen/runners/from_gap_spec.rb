@@ -53,22 +53,26 @@ RSpec.describe Legion::Extensions::Codegen::Runners::FromGap do
       expect(result[:success]).to be true
     end
 
-    it 'accepts decoded gap fields with historical defaults and inference options' do
+    it 'normalizes decoded fields without inferring a standalone generation' do
       expected_gap = { id: 'gap_event', type: :unmatched_intent, intent: 'greet user',
                        occurrence_count: 1, priority: 0.5, metadata: {} }
-      expect(described_class).to receive(:generate_runner_method).with(gap: expected_gap, max_tokens: 2048)
-                                                                 .and_return({ success: true })
-      described_class.generate(gap_id: 'gap_event', gap_type: 'unmatched_intent', intent: 'greet user',
-                               max_tokens: 2048, task_id: 42)
+      expect(Legion::Extensions::Codegen::Helpers::GeneratedRegistry).to receive(:reconcile).with(generation: expected_gap)
+                                                                                            .and_call_original
+      expect(described_class).not_to receive(:generate_runner_method)
+      result = described_class.generate(gap_id: 'gap_event', gap_type: 'unmatched_intent', intent: 'greet user',
+                                        max_tokens: 2048, task_id: 42)
+      expect(result).to include(success: false, reason: :unknown_identity)
     end
 
-    it 'preserves historical aliases, supplied values and metadata when the envelope is nil' do
+    it 'preserves historical aliases, zero values and metadata for reconciliation' do
       metadata = { source: 'application' }
       expected_gap = { id: 'gap_event', type: :unmatched_intent, intent: 'greet user',
                        occurrence_count: 0, priority: 0, metadata: metadata }
-      expect(described_class).to receive(:generate_runner_method).with(gap: expected_gap).and_return({ success: true })
-      described_class.generate(gap: nil, id: 'gap_event', type: 'unmatched_intent', intent: 'greet user',
-                               occurrence_count: 0, priority: 0, metadata: metadata)
+      expect(Legion::Extensions::Codegen::Helpers::GeneratedRegistry).to receive(:reconcile).with(generation: expected_gap)
+                                                                                            .and_call_original
+      result = described_class.generate(gap: nil, id: 'gap_event', type: 'unmatched_intent', intent: 'greet user',
+                                        occurrence_count: 0, priority: 0, metadata: metadata)
+      expect(result).to include(success: false, reason: :unknown_identity)
     end
 
     it 'uses the explicit gap without mixing decoded fields into it' do
