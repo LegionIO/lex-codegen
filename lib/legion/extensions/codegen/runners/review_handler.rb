@@ -7,7 +7,8 @@ module Legion
         module ReviewHandler
           extend self
 
-          def handle_verdict(review:)
+          def handle_verdict(review: nil, **payload)
+            review = normalize_review_event(payload: payload) if review.nil?
             generation_id = review[:generation_id]
             record = Helpers::GeneratedRegistry.get(id: generation_id)
             return { success: false, reason: :not_found, generation_id: generation_id } unless record
@@ -27,6 +28,16 @@ module Legion
           end
 
           private
+
+          def normalize_review_event(payload:, **)
+            {
+              generation_id: payload[:generation_id],
+              verdict:       payload[:verdict]&.to_sym,
+              confidence:    payload[:confidence],
+              issues:        payload[:issues] || [],
+              scores:        payload[:scores] || {}
+            }
+          end
 
           def log
             return Legion::Logging if defined?(Legion::Logging)

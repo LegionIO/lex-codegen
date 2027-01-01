@@ -18,6 +18,25 @@ RSpec.describe Legion::Extensions::Codegen::Runners::ReviewHandler do
   end
 
   describe '.handle_verdict' do
+    it 'accepts decoded verdict fields and preserves their review details' do
+      review = { generation_id: 'gen_001', verdict: :approve, confidence: 0.9, issues: ['note'], scores: { clarity: 0.8 } }
+      expect(described_class).to receive(:approve).with(hash_including(id: 'gen_001'), review).and_call_original
+      result = described_class.handle_verdict(**review, verdict: 'approve', task_id: 42)
+      expect(result).to include(success: true, action: :approved, confidence: 0.9)
+    end
+
+    it 'keeps an explicit review separate from decoded fields' do
+      result = described_class.handle_verdict(review: { generation_id: 'gen_001', verdict: :reject },
+                                              generation_id: 'missing', verdict: 'approve')
+      expect(result).to include(success: true, action: :parked, generation_id: 'gen_001')
+    end
+
+    it 'does not fabricate a record when a decoded event has an unknown generation' do
+      result = described_class.handle_verdict(review: nil, generation_id: 'missing', verdict: 'approve')
+      expect(result).to include(success: false, reason: :not_found, generation_id: 'missing')
+      expect(Legion::Extensions::Codegen::Helpers::GeneratedRegistry.get(id: 'gen_001')[:status]).to eq('pending')
+    end
+
     it 'approves when verdict is :approve' do
       review = { generation_id: 'gen_001', verdict: :approve, confidence: 0.95 }
       result = described_class.handle_verdict(review: review)

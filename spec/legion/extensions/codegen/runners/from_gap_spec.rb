@@ -52,6 +52,29 @@ RSpec.describe Legion::Extensions::Codegen::Runners::FromGap do
       result = described_class.generate(gap: simple_gap)
       expect(result[:success]).to be true
     end
+
+    it 'accepts decoded gap fields with historical defaults and inference options' do
+      expected_gap = { id: 'gap_event', type: :unmatched_intent, intent: 'greet user',
+                       occurrence_count: 1, priority: 0.5, metadata: {} }
+      expect(described_class).to receive(:generate_runner_method).with(gap: expected_gap, max_tokens: 2048)
+                                                                 .and_return({ success: true })
+      described_class.generate(gap_id: 'gap_event', gap_type: 'unmatched_intent', intent: 'greet user',
+                               max_tokens: 2048, task_id: 42)
+    end
+
+    it 'preserves historical aliases, supplied values and metadata when the envelope is nil' do
+      metadata = { source: 'application' }
+      expected_gap = { id: 'gap_event', type: :unmatched_intent, intent: 'greet user',
+                       occurrence_count: 0, priority: 0, metadata: metadata }
+      expect(described_class).to receive(:generate_runner_method).with(gap: expected_gap).and_return({ success: true })
+      described_class.generate(gap: nil, id: 'gap_event', type: 'unmatched_intent', intent: 'greet user',
+                               occurrence_count: 0, priority: 0, metadata: metadata)
+    end
+
+    it 'uses the explicit gap without mixing decoded fields into it' do
+      expect(described_class).to receive(:generate_runner_method).with(gap: simple_gap).and_return({ success: true })
+      described_class.generate(gap: simple_gap, gap_id: 'other', gap_type: 'existing_file', intent: 'other')
+    end
   end
 
   describe '.generate_runner_method' do

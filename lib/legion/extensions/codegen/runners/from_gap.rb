@@ -43,7 +43,8 @@ module Legion
             - Do not add new comments unless the logic is non-obvious; keep existing comments (including `# frozen_string_literal: true` on line 1)
           INSTRUCTIONS
 
-          def generate(gap:, **opts)
+          def generate(gap: nil, **opts)
+            gap = normalize_gap_event(payload: opts) if gap.nil?
             tier = Legion::Extensions::Codegen::Helpers::TierClassifier.classify(gap: gap)
             case gap[:type].to_sym
             when :existing_file
@@ -189,6 +190,17 @@ module Legion
           end
 
           private
+
+          def normalize_gap_event(payload:, **)
+            {
+              id:               payload[:gap_id] || payload[:id],
+              type:             (payload[:gap_type] || payload[:type])&.to_sym,
+              intent:           payload[:intent],
+              occurrence_count: payload[:occurrence_count] || 1,
+              priority:         payload[:priority] || 0.5,
+              metadata:         payload[:metadata] || {}
+            }
+          end
 
           def llm_available?
             # The host can load its optional LLM after Codegen. Version 0.16.61

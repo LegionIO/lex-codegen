@@ -18,6 +18,18 @@ gem install lex-codegen
 
 ## Usage
 
+`FromGap.generate(gap:, **options)` and `ReviewHandler.handle_verdict(review:, **payload)`
+retain their explicit input envelopes. When the envelope is nil or omitted, the
+runners also accept the historical decoded event keywords (`gap_id`, `gap_type`,
+`intent`, `occurrence_count`, `priority`, `metadata`, or `generation_id`, `verdict`,
+`confidence`, `issues`, `scores`). An explicit envelope takes precedence.
+Gap generation still accepts its existing inference options.
+
+This input support prepares the subscriber migration. Managed Developer receipt
+reconciliation and retirement of legacy generation/loading are incomplete; keep
+the existing subscriptions and delivery configuration until the Developer
+construction route and caller migration are verified.
+
 ### Check an in-memory proposal
 
 Pass a map of approved relative Ruby paths to source text and exact replacement

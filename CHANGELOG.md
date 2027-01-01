@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.26] - 2027-01-01
+
+### Added
+
+- Accept decoded historical gap and review event keywords at the existing runners while preserving explicit gap/review envelopes and inference options. Subscriber migration and managed receipt reconciliation remain pending the Developer construction route.
+
 ## [0.2.25] - 2026-12-28
 
 ### Fixed
