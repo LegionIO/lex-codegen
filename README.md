@@ -29,13 +29,18 @@ The gap and review subscriptions now dispatch through those runners with the nat
 Runner lifecycle. Decoded gap events only reconcile existing Developer work; they
 never submit a request or call Construction/Results. Supply the original
 `scope_ref`, `operation_id`, `input_ref`, `input_digest`, `receipt_ref` and
-`receipt_digest`. Codegen reads `ProjectRequest.effect` and the immutable assignment
-through `ProjectRequest.read_material` under the current native task context.
-The assignment digest binds the original source/request and operation; the receipt
-must match that assignment's input, destination, request and declared receipt.
-A match returns `success: false, reason: :shared_construction_required` with the
-original references. Unknown identity and an unavailable optional Developer owner
-remain failures; a skipped task never establishes a construction result.
+`receipt_digest` returned by Developer `Results.record`. These identify the
+`technical_result` material, distinct from the operation's effect receipt.
+Codegen reads `ProjectRequest.effect` and the immutable assignment, result and
+candidate through `ProjectRequest.read_material` under the current native task
+context. It verifies the completed effect's acknowledgement, declared result
+output, exact material bytes/digests, candidate manifest and request lineage.
+A verified match retains `success: false, reason: :shared_construction_required`
+and adds `action: :receipt_reconciled, activated: false` with the original
+references and verified candidate identity.
+This reports existing custody evidence; it does not execute Construction or return
+`next`. Unknown identity and an unavailable optional Developer owner remain failures;
+a skipped, uncertain or refused task never establishes a construction result.
 
 `GeneratedRegistry.persist` retains these references in the existing row and
 rejects conflicting reuse. Managed reviews record their verdict with

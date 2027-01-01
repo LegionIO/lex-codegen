@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.28] - 2027-01-01
+
+### Fixed
+
+- Reconcile Developer technical-result receipt references separately from operation effect receipts against the positive ef90834 producer schema. Verify assignment, result and candidate bytes, digests, acknowledgement, manifest and request lineage before accepting receipt reconciliation.
+- Preserve original registry source identity on replay; refuse missing, uncertain, refused or mismatched construction evidence without constructing, activating or dispatching a successor.
+
 ## [0.2.27] - 2027-01-01
 
 ### Changed

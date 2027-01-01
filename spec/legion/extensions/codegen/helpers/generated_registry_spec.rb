@@ -87,53 +87,72 @@ RSpec.describe Legion::Extensions::Codegen::Helpers::GeneratedRegistry do
   end
 end
 
-# These examples exercise the committed ProjectRequest read shapes, not a live
-# Developer workflow installation or a successful Construction runner.
+# Public custody shapes from Developer ef90834; no installed workflow is implied.
 RSpec.describe 'Developer receipt reconciliation' do
   let(:registry) { Legion::Extensions::Codegen::Helpers::GeneratedRegistry }
   let(:request) { { project_ref: 'project-1', request_ref: 'request-1', request_revision: 1, request_digest: 'b' * 64 } }
+  let(:candidate) do
+    request.merge(schema: 1, claim: 'project_candidate', scope_ref: 'scope-1', operation_id: 'construct-1',
+                  source_set_digest: 'c' * 64, sources: { 'lib/original.rb' => 'original' },
+                  manifest: { 'lib/original.rb' => { byte_length: 8, sha256: Digest::SHA256.hexdigest('original') } },
+                  diff: [], affected_paths: ['lib/original.rb'])
+  end
+  let(:candidate_bytes) { Legion::JSON.dump(candidate) }
+  let(:candidate_identity) { { candidate_ref: 'candidate-1', candidate_digest: Digest::SHA256.hexdigest(candidate_bytes) } }
+  let(:result_document) do
+    request.merge(candidate_identity).merge(schema: 1, claim: 'technical_result', outcome: 'constructed',
+                                            scope_ref: 'scope-1', operation_id: 'result-1', candidate_manifest: candidate[:manifest])
+  end
+  let(:result_bytes) { Legion::JSON.dump(result_document) }
   let(:assignment) do
-    request.merge(schema: 1, scope_ref: 'scope-1', operation_id: 'construct-1', action: 'construct',
-                  destination: { function_id: 7 }, effect_receipt_ref: 'receipt-1',
-                  source_manifest: [{ path: 'lib/original.rb', sha256: 'c' * 64, byte_length: 10 }])
+    request.merge(candidate_identity).merge(schema: 1, scope_ref: 'scope-1', operation_id: 'result-1', action: 'result',
+                                            destination: { function_id: 19 }, effect_receipt_ref: 'effect-result-1',
+                                            outputs: { result: { reference: 'receipt-1', role: 'result', max_bytes: 10_000, expected_absence: true } })
   end
   let(:bytes) { Legion::JSON.dump(assignment) }
   let(:identity) do
-    { scope_ref: 'scope-1', operation_id: 'construct-1', input_ref: 'input-1', input_digest: Digest::SHA256.hexdigest(bytes),
-      receipt_ref: 'receipt-1', receipt_digest: 'a' * 64 }
+    { scope_ref: 'scope-1', operation_id: 'result-1', input_ref: 'input-1', input_digest: Digest::SHA256.hexdigest(bytes),
+      receipt_ref: 'receipt-1', receipt_digest: Digest::SHA256.hexdigest(result_bytes) }
   end
   let(:generation) { identity.merge(id: 'gen-1', name: 'Original', file_path: '/tmp/renamed.rb') }
   let(:receipt) do
-    { reference: 'receipt-1', digest: 'a' * 64,
-      payload: { schema: 1, action: 'construct', destination: { function_id: 7 }, request: request.merge(tenant_id: 'tenant-1'),
+    { reference: 'effect-result-1', digest: 'a' * 64,
+      payload: { schema: 1, action: 'result', destination: { function_id: 19 }, request: request.merge(tenant_id: 'tenant-1'),
                  input: { reference: 'input-1', digest: identity[:input_digest] },
-                 effect: { kind: 'material', identity: 'candidate-1', task_id: 12, root_task_id: 10 }, observed_result: {} } }
+                 effect: { kind: 'material', identity: 'receipt-1', task_id: 12, root_task_id: 10 },
+                 observed_result: { success: true, reference: 'receipt-1', digest: identity[:receipt_digest], byte_length: result_bytes.bytesize } } }
   end
-  let(:owner) do
-    double('ProjectRequest', effect:        { success: true, state: :completed, receipt: receipt },
-                             read_material: { success: true, material: bytes })
-  end
+  let(:owner) { double('ProjectRequest', effect: { success: true, state: :completed, receipt: receipt }) }
 
   before do
     registry.reset!
+    allow(owner).to receive(:read_material) do |reference:, **|
+      material = { 'input-1' => bytes, 'receipt-1' => result_bytes, 'candidate-1' => candidate_bytes }[reference]
+      { success: !material.nil?, material: material }
+    end
     stub_const('Legion::Extensions::Developer::Helpers::ProjectRequest', owner)
   end
 
   it 'reconciles repeated decoded gaps with the original refs and no construction or write' do
-    expect(owner).to receive(:effect).with(scope_ref: 'scope-1', operation_id: 'construct-1', task_context: anything)
+    expect(owner).to receive(:effect).with(scope_ref: 'scope-1', operation_id: 'result-1', task_context: anything)
                                      .twice.and_return(success: true, state: :completed, receipt: receipt)
     expect(Legion::Extensions::Codegen::Runners::FromGap).not_to receive(:generate_runner_method)
     expect(Legion::Extensions::Codegen::Runners::FromGap).not_to receive(:generate_full_extension)
     expect(registry).not_to receive(:persist)
+    expect(File).not_to receive(:write)
+    expect(Kernel).not_to receive(:load)
     2.times do
       result = Legion::Extensions::Codegen::Runners::FromGap.generate(**identity, gap_id: 'gap-1')
-      expect(result).to include(identity.merge(success: false, reason: :shared_construction_required, activated: false))
+      expect(result).to include(identity.merge(candidate_identity).merge(success: false, reason: :shared_construction_required, action: :receipt_reconciled,
+                                                                         activated: false))
+      expect(result).not_to have_key(:next)
+      expect(result).not_to have_key(:status)
     end
   end
 
   it 'retains a receipt once and records cross-ordered verdicts without activation or retry' do
     first = registry.persist(generation: generation)
-    expect(registry.persist(generation: generation)).to eq(first)
+    expect(registry.persist(generation: generation.merge(file_path: '/tmp/other.rb', name: 'Changed'))).to eq(first)
     expect(Kernel).not_to receive(:load)
     %i[revise approve revise].each do |verdict|
       result = Legion::Extensions::Codegen::Runners::ReviewHandler.handle_verdict(**identity, generation_id: 'gen-1', verdict: verdict)
@@ -165,7 +184,7 @@ RSpec.describe 'Developer receipt reconciliation' do
         record = registry.get(id: 'gen-1')
         expect(record).to include(identity.merge(status: 'pending', usage_count: 0))
         expect(Legion::JSON.load(record[:review_verdict])).to include(verdict: 'approve')
-        expect(registry.reconcile(generation: record)).to include(reason: :shared_construction_required)
+        expect(registry.reconcile(generation: record)).to include(action: :receipt_reconciled)
         expect(registry.load_on_boot).to eq(0)
       ensure
         local.shutdown
@@ -173,9 +192,68 @@ RSpec.describe 'Developer receipt reconciliation' do
     end
   end
 
+  it 'requires result and candidate custody reads with their exact role and digest' do
+    expect(owner).to receive(:read_material).with(scope_ref: 'scope-1', operation_id: 'result-1', reference: 'receipt-1',
+                                                  digest: identity[:receipt_digest], role: 'result', task_context: anything)
+                                            .and_return(success: true, material: result_bytes)
+    expect(owner).to receive(:read_material).with(scope_ref: 'scope-1', operation_id: 'result-1', reference: 'candidate-1',
+                                                  digest: candidate_identity[:candidate_digest], role: 'candidate', task_context: anything)
+                                            .and_return(success: true, material: candidate_bytes)
+    expect(registry.reconcile(generation: identity)).to include(success: false, reason: :shared_construction_required, action: :receipt_reconciled)
+  end
+
+  it 'refuses a terminal refusal without claiming constructed material' do
+    allow(owner).to receive(:effect).and_return(success: true, state: :refused, receipt: receipt)
+    expect(owner).not_to receive(:read_material).with(hash_including(role: 'result'))
+    expect(registry.reconcile(generation: identity)).to include(success: false, reason: :construction_refused)
+  end
+
+  it 'rejects the old conflation of effect receipt and technical result' do
+    changed = identity.merge(receipt_ref: receipt[:reference], receipt_digest: receipt[:digest])
+    expect(registry.reconcile(generation: changed)).to include(success: false, reason: :unknown_identity)
+  end
+
+  it 'rejects changed or absent candidate and result bytes' do
+    %w[candidate-1 receipt-1].each do |reference|
+      allow(owner).to receive(:read_material).with(hash_including(reference: reference)).and_return(success: true, material: '{}')
+      expect(registry.reconcile(generation: identity)).to include(success: false, reason: :unknown_identity)
+    end
+  end
+
+  context 'with a result whose own digest matches but whose candidate manifest differs' do
+    let(:result_document) { super().merge(candidate_manifest: {}) }
+
+    it 'refuses reconciliation' do
+      expect(registry.reconcile(generation: identity)).to include(success: false, reason: :unknown_identity)
+    end
+  end
+
+  context 'with constructed result lineage that differs from the assignment' do
+    let(:result_document) { super().merge(request_revision: 2) }
+
+    it 'refuses reconciliation' do
+      expect(registry.reconcile(generation: identity)).to include(success: false, reason: :unknown_identity)
+    end
+  end
+
+  it 'rejects an acknowledgement with a changed length, reference, digest or success' do
+    { byte_length: 1, reference: 'other', digest: 'f' * 64, success: false }.each do |key, value|
+      original = receipt[:payload][:observed_result][key]
+      receipt[:payload][:observed_result][key] = value
+      expect(registry.reconcile(generation: identity)).to include(success: false, reason: :unknown_identity)
+      receipt[:payload][:observed_result][key] = original
+    end
+  end
+
+  it 'preserves an unbound historical row rather than relabeling it' do
+    original = registry.persist(generation: generation.except(*registry::IDENTITY_FIELDS))
+    expect(registry.persist(generation: generation)).to include(success: false, reason: :identity_conflict)
+    expect(registry.get(id: 'gen-1')).to eq(original)
+  end
+
   it 'rejects changed operation, input and receipt identities' do
-    identity.each_key do |key|
-      changed = identity.merge(key => key.to_s.end_with?('digest') ? 'd' * 64 : 'different')
+    identity.merge(candidate_identity).each_key do |key|
+      changed = identity.merge(candidate_identity).merge(key => key.to_s.end_with?('digest') ? 'd' * 64 : 'different')
       # A different operation cannot resolve the saved original receipt.
       allow(owner).to receive(:effect).with(hash_including(operation_id: 'different')).and_return(success: false)
       expect(registry.reconcile(generation: changed)).to include(success: false, reason: :unknown_identity)
@@ -183,7 +261,7 @@ RSpec.describe 'Developer receipt reconciliation' do
   end
 
   it 'rejects changed source assignment bytes even when the receipt reference is unchanged' do
-    allow(owner).to receive(:read_material).and_return(success: true, material: bytes.sub('original.rb', 'replaced.rb'))
+    allow(owner).to receive(:read_material).and_return(success: true, material: bytes.sub('candidate-1', 'candidate-2'))
     expect(registry.persist(generation: generation)).to include(success: false, reason: :unknown_identity)
     expect(registry.list).to be_empty
   end
@@ -209,6 +287,13 @@ RSpec.describe 'Developer receipt reconciliation' do
     registry.persist(generation: generation)
     result = Legion::Extensions::Codegen::Runners::ReviewHandler.handle_verdict(generation_id: 'gen-1', verdict: 'approve', receipt_ref: 'other')
     expect(result).to include(success: false, reason: :identity_conflict)
+    expect(registry.get(id: 'gen-1')).not_to have_key(:review_verdict)
+  end
+
+  it 'refuses an unknown managed verdict without recording it' do
+    registry.persist(generation: generation)
+    result = registry.review(id: 'gen-1', review: { verdict: :other })
+    expect(result).to include(success: false, reason: :unknown_verdict, activated: false)
     expect(registry.get(id: 'gen-1')).not_to have_key(:review_verdict)
   end
 
