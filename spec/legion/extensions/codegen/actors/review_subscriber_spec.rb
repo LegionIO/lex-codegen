@@ -27,5 +27,11 @@ RSpec.describe 'ReviewSubscriber native runner dispatch' do
     expect(actor.instance_variable_get(:@generate_task)).to be(false)
     expect(actor.instance_variable_get(:@check_subtask)).to be(true)
     expect(actor.instance_methods(false)).not_to include(:action)
+
+    instance = actor.new
+    allow(instance).to receive(:settings).and_return(review: { enabled: true })
+    expect(instance.enabled?).to be(true)
+    allow(instance).to receive(:settings).and_return(review: { enabled: false })
+    expect(instance.enabled?).to be(false)
   end
 end

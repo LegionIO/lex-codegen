@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.29] - 2027-01-01
+
+### Changed
+
+- Default native gap-generation and review subscriptions on under `extensions.codegen.generation.enabled` and `extensions.codegen.review.enabled`; an explicit `false` retains the operator override. The MCP-owned `codegen.self_generate` cycle setting remains separate.
+
 ## [0.2.28] - 2027-01-01
 
 ### Fixed

@@ -13,6 +13,10 @@ module Legion
           generate_task false
           check_subtask true
 
+          def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects -- native settings read only
+            settings[:review][:enabled] == true
+          end
+
           def runner_class = Legion::Extensions::Codegen::Runners::ReviewHandler
           def runner_function = 'handle_verdict'
         end

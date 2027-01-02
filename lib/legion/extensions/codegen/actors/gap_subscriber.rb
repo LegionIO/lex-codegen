@@ -13,6 +13,10 @@ module Legion
           generate_task false
           check_subtask true
 
+          def enabled? # rubocop:disable Legion/Extension/ActorEnabledSideEffects -- native settings read only
+            settings[:generation][:enabled] == true
+          end
+
           def runner_class = Legion::Extensions::Codegen::Runners::FromGap
           def runner_function = 'generate'
         end

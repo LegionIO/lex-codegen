@@ -50,6 +50,24 @@ held. Explicit standalone gap and review envelopes retain their independent
 behavior; unbound historical rows still require owner reconciliation before a
 managed delivery cutover. No live cutover is implied by these source changes.
 
+### Subscription defaults
+
+Gap generation and review subscriptions are enabled by default. An operator can
+independently retain the normal local-only execution location while disabling
+either subscription with an explicit setting:
+
+```yaml
+extensions:
+  codegen:
+    generation:
+      enabled: false
+    review:
+      enabled: false
+```
+
+The separate `codegen.self_generate.enabled` cycle belongs to MCP settings; it
+does not change Codegen's local-only runner policy.
+
 ### Check an in-memory proposal
 
 Pass a map of approved relative Ruby paths to source text and exact replacement

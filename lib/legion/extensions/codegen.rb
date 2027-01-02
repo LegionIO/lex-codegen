@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'securerandom'
+require 'legion/settings/helper'
 require_relative 'codegen/version'
 require_relative 'codegen/helpers/constants'
 require_relative 'codegen/helpers/template_engine'
@@ -31,6 +32,14 @@ module Legion
   module Extensions
     module Codegen
       extend Legion::Extensions::Core if Legion::Extensions.const_defined? :Core, false
+      extend Legion::Settings::Helper
+
+      def self.default_settings(**)
+        {
+          generation: { enabled: true },
+          review:     { enabled: true }
+        }
+      end
 
       def self.remote_invocable?
         false
