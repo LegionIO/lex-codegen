@@ -231,7 +231,7 @@ RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
 
       local.shutdown
       local.setup(database: "#{@database}.other")
-      expect(described_class.list_fixes).to eq(fixes: [], count: 0)
+      expect(described_class.list_fixes).to eq(success: true, fixes: [], count: 0)
       expect(described_class.reject_fix(fix_id: id)).to eq(success: false, reason: :not_found)
       other = described_class.send(:save_fix, **record)
       expect(described_class.reject_fix(fix_id: other)).to eq(success: true, fix_id: other, status: 'rejected')
@@ -239,7 +239,7 @@ RSpec.describe Legion::Extensions::Codegen::Runners::AutoFix do
       local.shutdown
       local.setup(database: @database)
       expect(described_class.list_fixes(status: 'approved')[:fixes]).to contain_exactly(a_hash_including(fix_id: id))
-      expect(described_class.list_fixes(status: 'rejected')).to eq(fixes: [], count: 0)
+      expect(described_class.list_fixes(status: 'rejected')).to eq(success: true, fixes: [], count: 0)
     end
 
     it 'reports the original constraint error without returning an ID' do

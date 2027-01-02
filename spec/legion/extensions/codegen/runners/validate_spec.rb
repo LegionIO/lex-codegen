@@ -112,7 +112,7 @@ RSpec.describe Legion::Extensions::Codegen::Runners::Validate do
     it 'accepts the framework configuration and checks explicit overrides' do
       file = File.join(tmpdir, '.rubocop.yml')
       File.write(file, "inherit_gem:\n  rubocop-legion: config/lex.yml\n")
-      expect(runner.validate_rubocop_config(path: tmpdir)).to eq(valid: true, issues: [])
+      expect(runner.validate_rubocop_config(path: tmpdir)).to eq(success: true, valid: true, issues: [])
       File.write(file, "AllCops:\n  TargetRubyVersion: 2.7\n", mode: 'a')
       expect(runner.validate_rubocop_config(path: tmpdir)[:valid]).to be(false)
     end

@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.2.32] - 2027-01-01
+
+### Fixed
+
+- Select the existing historical gap/review queues with the native subscription `queue` method; preserve runner/lifecycle controls and bindings without creating another consumer.
+- Preserve business priority/type and original managed identities through native producer serialization, including the original registry generation ID.
+- Refuse a fresh Eval review publication for a managed receipt while retaining native standalone review publication.
+- Keep managed review bookkeeping a negative `shared_construction_required` result so recording a verdict cannot become a completed construction or start a normal successor. Refuse corrupt stored identity before standalone loading.
+- Use native Codegen defaults for standalone classification/review controls while importing existing MCP-owned settings as compatibility defaults. Keep explicit false/zero settings, fully qualified constants, native error reporting and explicit validation/list result status.
+- Leave eligible tools and optional debate to the normal Legion LLM helper instead of forcing an empty tool set or per-request disablement. Provider/route/budget options retain their existing interface.
+- Require the verified `legion-data >= 1.11.13` named-model surface for durable registry operations.
+- Qualify standalone review publication against both direct and channel-based native transport APIs, including released `legion-transport 1.4.35`.
+
+## [0.2.31] - 2027-01-01
+
+### Fixed
+
+- Resolve delayed managed generation IDs against their original durable receipt bindings, rejecting conflicting identity fields and changed candidate source manifests.
+- Require the named local Data store for managed receipt persistence. Allow an original owner to bind a historical row only with an exact immutable candidate source path/digest and matching original file bytes, preserving all historical fields through a conditional update.
+- Do not count managed receipt reads as generated-function usage or report a missing registry row as an updated status.
+
+## [0.2.30] - 2027-01-01
+
+### Fixed
+
+- Reconcile existing Developer LOCAL result receipts through its optional LOCAL custody owner using the unchanged native task context. Preserve fleet custody and all assignment, result and candidate identity checks; a failed LOCAL read never retries through fleet custody.
+
+## [0.2.29] - 2027-01-01
+
+### Changed
+
+- Default native gap-generation and review subscriptions on under `extensions.codegen.generation.enabled` and `extensions.codegen.review.enabled`; an explicit `false` retains the operator override. The MCP-owned `codegen.self_generate` cycle setting remains separate.
+
+## [0.2.28] - 2027-01-01
+
+### Fixed
+
+- Reconcile Developer technical-result receipt references separately from operation effect receipts against the positive ef90834 producer schema. Verify assignment, result and candidate bytes, digests, acknowledgement, manifest and request lineage before accepting receipt reconciliation.
+- Preserve original registry source identity on replay; refuse missing, uncertain, refused or mismatched construction evidence without constructing, activating or dispatching a successor.
+
+## [0.2.27] - 2027-01-01
+
+### Changed
+
+- Dispatch historical subscriptions through their runners. Reconcile delayed managed events against the original Developer operation and immutable assignment/receipt, retaining the four input references and receipt identity in the existing registry.
+- Use the current named local Data model for durable registry rows across reconnects.
+- Record managed reviews without activation or retries and exclude managed rows from boot loading. Unknown or unavailable identity cannot trigger event generation or approval. Explicit standalone generation and review remain supported.
+
+
+## [0.2.26] - 2027-01-01
+
+### Added
+
+- Accept decoded historical gap and review event keywords at the existing runners while preserving explicit gap/review envelopes and inference options. Subscriber migration and managed receipt reconciliation remain pending the Developer construction route.
+
 ## [0.2.25] - 2026-12-28
 
 ### Fixed

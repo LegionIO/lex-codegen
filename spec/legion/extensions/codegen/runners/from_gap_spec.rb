@@ -52,6 +52,33 @@ RSpec.describe Legion::Extensions::Codegen::Runners::FromGap do
       result = described_class.generate(gap: simple_gap)
       expect(result[:success]).to be true
     end
+
+    it 'normalizes decoded fields without inferring a standalone generation' do
+      expected_gap = { id: 'gap_event', type: :unmatched_intent, intent: 'greet user',
+                       occurrence_count: 1, priority: 0.5, metadata: {} }
+      expect(Legion::Extensions::Codegen::Helpers::GeneratedRegistry).to receive(:reconcile).with(generation: expected_gap)
+                                                                                            .and_call_original
+      expect(described_class).not_to receive(:generate_runner_method)
+      result = described_class.generate(gap_id: 'gap_event', gap_type: 'unmatched_intent', intent: 'greet user',
+                                        max_tokens: 2048, task_id: 42)
+      expect(result).to include(success: false, reason: :unknown_identity)
+    end
+
+    it 'preserves historical aliases, zero values and metadata for reconciliation' do
+      metadata = { source: 'application' }
+      expected_gap = { id: 'gap_event', type: :unmatched_intent, intent: 'greet user',
+                       occurrence_count: 0, priority: 0, metadata: metadata }
+      expect(Legion::Extensions::Codegen::Helpers::GeneratedRegistry).to receive(:reconcile).with(generation: expected_gap)
+                                                                                            .and_call_original
+      result = described_class.generate(gap: nil, id: 'gap_event', type: 'unmatched_intent', intent: 'greet user',
+                                        occurrence_count: 0, priority: 0, metadata: metadata)
+      expect(result).to include(success: false, reason: :unknown_identity)
+    end
+
+    it 'uses the explicit gap without mixing decoded fields into it' do
+      expect(described_class).to receive(:generate_runner_method).with(gap: simple_gap).and_return({ success: true })
+      described_class.generate(gap: simple_gap, gap_id: 'other', gap_type: 'existing_file', intent: 'other')
+    end
   end
 
   describe '.generate_runner_method' do
@@ -96,8 +123,8 @@ RSpec.describe Legion::Extensions::Codegen::Runners::FromGap do
         result = runner.generate_runner_method(gap: gap, task_id: 'task')
         expect(result).to include(success: true, code: llm_response.content, generation_id: a_string_starting_with('gen_'))
         expect(chat).to have_received(:call).once.with(hash_including(
-                                                         message: a_string_including('greet user'), tools: [], tool_choice: { mode: :none }, debate: false,
-                                                         caller: a_hash_including(operation: 'generate_runner_method')
+                                                         message: a_string_including('greet user'),
+                                                         caller:  a_hash_including(operation: 'generate_runner_method')
                                                        ))
         expect(logged).to have_received(:unknown).once.with(a_string_including('operation=generate_runner_method', result[:generation_id]))
       end
@@ -261,11 +288,12 @@ generation_id: a_string_starting_with('gen_'))
         expect(result[:file_path]).to eq(stub_file.path)
       end
 
-      it 'keeps the pinned route and output budget without letting caller options override generation controls' do
+      it 'keeps route and budget while leaving eligible tools and debate to the native helper' do
         result = runner.implement_stub(file_path: stub_file.path, context: context, **pinned_route, debate: true, tools: [:other])
 
         expect(result).to include(success: true, code: generated_code)
-        expect(chat).to have_received(:call).once.with(hash_including(pinned_route.merge(tools: [], debate: false)))
+        expect(chat).to have_received(:call).once.with(hash_including(pinned_route))
+        expect(chat).to have_received(:call).with(hash_not_including(:tools, :tool_choice, :debate))
         expect(File.read(stub_file.path)).to eq(stub_content)
       end
 
@@ -282,9 +310,9 @@ generation_id: a_string_starting_with('gen_'))
         expect(File.read(stub_file.path)).to eq(stub_content)
         expect(chat).to have_received(:call).once.with(
           message: a_string_including('attention focus', 'spotlight', stub_content),
-          system: described_class::STUB_IMPLEMENTATION_INSTRUCTIONS, tools: [], tool_choice: { mode: :none }, debate: false,
-          caller: a_hash_including(extension: 'lex-codegen', component: 'from_gap', operation: 'implement_stub',
-                                   requested_by: a_hash_including(type: :service))
+          system:  described_class::STUB_IMPLEMENTATION_INSTRUCTIONS,
+          caller:  a_hash_including(extension: 'lex-codegen', component: 'from_gap', operation: 'implement_stub',
+                                    requested_by: a_hash_including(type: :service))
         )
         expect(logged).to have_received(:unknown).once.with(a_string_including('operation=implement_stub', 'extension=lex-focus'))
       end

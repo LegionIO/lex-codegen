@@ -1,36 +1,38 @@
 # frozen_string_literal: true
 
 require 'securerandom'
-require_relative 'codegen/version'
-require_relative 'codegen/helpers/constants'
-require_relative 'codegen/helpers/template_engine'
-require_relative 'codegen/helpers/spec_generator'
-require_relative 'codegen/helpers/file_writer'
-require_relative 'codegen/helpers/tier_classifier'
-require_relative 'codegen/helpers/generated_registry'
-require_relative 'codegen/runners/generate'
-require_relative 'codegen/runners/template'
-require_relative 'codegen/runners/validate'
-require_relative 'codegen/runners/auto_fix'
-require_relative 'codegen/runners/from_gap'
-require_relative 'codegen/runners/review_handler'
-require_relative 'codegen/client'
+require 'legion/settings/helper'
+require 'legion/transport'
+require 'legion/extensions/codegen/version'
+require 'legion/extensions/codegen/settings'
+require 'legion/extensions/codegen/helpers/constants'
+require 'legion/extensions/codegen/helpers/template_engine'
+require 'legion/extensions/codegen/helpers/spec_generator'
+require 'legion/extensions/codegen/helpers/file_writer'
+require 'legion/extensions/codegen/helpers/tier_classifier'
+require 'legion/extensions/codegen/helpers/generated_registry'
+require 'legion/extensions/codegen/runners/generate'
+require 'legion/extensions/codegen/runners/template'
+require 'legion/extensions/codegen/runners/validate'
+require 'legion/extensions/codegen/runners/auto_fix'
+require 'legion/extensions/codegen/runners/from_gap'
+require 'legion/extensions/codegen/runners/review_handler'
+require 'legion/extensions/codegen/client'
 
-if defined?(Legion::Transport::Exchange)
-  require_relative 'codegen/transport/exchanges/codegen'
-  require_relative 'codegen/transport/queues/gap_detected'
-  require_relative 'codegen/transport/queues/review_completed'
-  require_relative 'codegen/transport/messages/gap_detected'
-  require_relative 'codegen/transport/messages/code_review_requested'
-end
+require 'legion/extensions/codegen/transport/exchanges/codegen'
+require 'legion/extensions/codegen/transport/queues/gap_detected'
+require 'legion/extensions/codegen/transport/queues/review_completed'
+require 'legion/extensions/codegen/transport/messages/gap_detected'
+require 'legion/extensions/codegen/transport/messages/code_review_requested'
 
-require_relative 'codegen/actors/gap_subscriber'
-require_relative 'codegen/actors/review_subscriber'
+require 'legion/extensions/codegen/actors/gap_subscriber'
+require 'legion/extensions/codegen/actors/review_subscriber'
 
 module Legion
   module Extensions
     module Codegen
       extend Legion::Extensions::Core if Legion::Extensions.const_defined? :Core, false
+      extend Legion::Settings::Helper
 
       def self.remote_invocable?
         false

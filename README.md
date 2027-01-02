@@ -18,6 +18,91 @@ gem install lex-codegen
 
 ## Usage
 
+`FromGap.generate(gap:, **options)` and `ReviewHandler.handle_verdict(review:, **payload)`
+retain their explicit input envelopes. When the envelope is nil or omitted, the
+runners also accept the historical decoded event keywords (`gap_id`, `gap_type`,
+`intent`, `occurrence_count`, `priority`, `metadata`, or `generation_id`, `verdict`,
+`confidence`, `issues`, `scores`). An explicit envelope takes precedence.
+Gap generation still accepts its existing inference options.
+
+The gap and review subscriptions select the existing `codegen.gap_detected` and
+`codegen.review_completed` queues through the native `queue` method, retaining
+their original Codegen exchange bindings and Runner lifecycle. Producer messages
+preserve the original generation/receipt identities; decoded gap priority/type
+survive native envelope encoding. Decoded gap events only reconcile existing Developer work; they
+never submit a request or call Construction/Results. Supply the original
+`scope_ref`, `operation_id`, `input_ref`, `input_digest`, `receipt_ref` and
+`receipt_digest` returned by Developer `Results.record`. These identify the
+`technical_result` material, distinct from the operation's effect receipt.
+Codegen reads `ProjectRequest.effect` and the immutable assignment, result and
+candidate through `ProjectRequest.read_material` under the current native task
+context. It verifies the completed effect's acknowledgement, declared result
+output, exact material bytes/digests, candidate manifest and request lineage.
+When Developer's optional LOCAL custody is installed (0.1.12 or later), its
+`LocalProjectRequest.local_candidate?` selects `LocalProjectRequest.effect` and
+`read_material` using that same native context. Fleet work keeps `ProjectRequest`.
+A failed LOCAL read never retries through fleet custody; event fields cannot
+supply an owner or task context.
+A verified match retains `success: false, reason: :shared_construction_required`
+and adds `action: :receipt_reconciled, activated: false` with the original
+references and verified candidate identity.
+This reports existing custody evidence; it does not execute Construction or return
+`next`. Unknown identity and an unavailable optional Developer owner remain failures;
+a skipped, uncertain or refused task never establishes a construction result.
+The existing `CodeReviewRequested` producer also refuses to publish a fresh Eval
+request for a managed receipt. Its negative result preserves the original refs;
+standalone review publication keeps the native message API and routing.
+
+`GeneratedRegistry.persist` retains these references in the existing named local
+Data store and refuses managed persistence when that store is unavailable. An
+installation requires `legion-data >= 1.11.13` for this named-model surface. An
+event with only its original `generation_id` can read that binding; conflicting
+supplied refs are refused. Candidate sources must match their complete manifest.
+
+To migrate a historical row, its original owner calls the same `persist` helper
+with the existing `id`, original Developer references, `source_path` within the
+immutable candidate and `source_digest`. Both the candidate manifest and the
+original registry file bytes must match that digest. A conditional update binds
+only those refs, preserving the original path, name, status, counters and timestamps.
+Missing source proof or a conflicting binding is refused; filenames and approved
+status alone never establish a match. Managed reads do not increment usage.
+
+Managed reviews record their verdict while retaining `success: false` and
+`reason: :shared_construction_required`, with `action: :review_recorded` and
+`activated: false`, without changing approval status, queuing a revision or loading
+source. Managed rows never load on boot. Ambiguous decoded historical reviews are
+held. Explicit standalone gap and review envelopes retain their independent
+behavior; unbound historical rows still require owner reconciliation before a
+managed delivery cutover. No live cutover is implied by these source changes.
+Corrupt stored receipt identity raises through native exception handling; it
+cannot fall back to standalone boot loading.
+
+### Subscription defaults
+
+Gap generation and review subscriptions are enabled by default. An operator can
+independently retain the normal local-only execution location while disabling
+either subscription with an explicit setting:
+
+```yaml
+extensions:
+  codegen:
+    generation:
+      enabled: false
+    review:
+      enabled: false
+```
+
+The separate `codegen.self_generate.enabled` cycle belongs to MCP settings; it
+does not change Codegen's local-only runner policy.
+Codegen's generation threshold and standalone review retry limit now live at
+`extensions.codegen.generation.simple_max_occurrences` (10) and
+`extensions.codegen.review.max_retries` (2). Existing MCP-owned
+`codegen.self_generate.tier.simple_max_occurrences` and
+`codegen.self_generate.validation.max_retries` values are imported as defaults;
+explicit extension settings win, including zero. Standalone Clients reuse the
+same defaults without requiring a Host bootstrap. Validation results retain
+their `valid` field and also return an explicit matching `success` status.
+
 ### Check an in-memory proposal
 
 Pass a map of approved relative Ruby paths to source text and exact replacement

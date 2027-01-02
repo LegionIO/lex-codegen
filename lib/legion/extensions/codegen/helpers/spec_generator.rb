@@ -10,11 +10,11 @@ module Legion
         class SpecGenerator
           include Legion::Logging::Helper
 
-          def initialize
+          def initialize(**)
             # no state needed
           end
 
-          def generate_runner_spec(module_name:, runner_name:, methods: [])
+          def generate_runner_spec(module_name:, runner_name:, methods: [], **)
             runner_class = runner_name.split('_').map(&:capitalize).join
             lines = [
               '# frozen_string_literal: true',
@@ -44,7 +44,7 @@ module Legion
             "#{lines.join("\n")}\n"
           end
 
-          def generate_client_spec(module_name:, runner_name: nil, methods: [])
+          def generate_client_spec(module_name:, runner_name: nil, methods: [], **)
             log.debug "operation=generate_client_spec module=#{module_name} runner=#{runner_name}" if runner_name
             lines = [
               '# frozen_string_literal: true',
@@ -69,7 +69,7 @@ module Legion
             "#{lines.join("\n")}\n"
           end
 
-          def generate_helper_spec(module_name:, helper_name:, methods: [])
+          def generate_helper_spec(module_name:, helper_name:, methods: [], **)
             helper_class = helper_name.split('_').map(&:capitalize).join
             lines = [
               '# frozen_string_literal: true',
