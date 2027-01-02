@@ -47,8 +47,20 @@ This reports existing custody evidence; it does not execute Construction or retu
 `next`. Unknown identity and an unavailable optional Developer owner remain failures;
 a skipped, uncertain or refused task never establishes a construction result.
 
-`GeneratedRegistry.persist` retains these references in the existing row and
-rejects conflicting reuse. Managed reviews record their verdict with
+`GeneratedRegistry.persist` retains these references in the existing named local
+Data store and refuses managed persistence when that store is unavailable. An
+event with only its original `generation_id` can read that binding; conflicting
+supplied refs are refused. Candidate sources must match their complete manifest.
+
+To migrate a historical row, its original owner calls the same `persist` helper
+with the existing `id`, original Developer references, `source_path` within the
+immutable candidate and `source_digest`. Both the candidate manifest and the
+original registry file bytes must match that digest. A conditional update binds
+only those refs, preserving the original path, name, status, counters and timestamps.
+Missing source proof or a conflicting binding is refused; filenames and approved
+status alone never establish a match. Managed reads do not increment usage.
+
+Managed reviews record their verdict with
 `activated: false`, without changing approval status, queuing a revision or loading
 source. Managed rows never load on boot. Ambiguous decoded historical reviews are
 held. Explicit standalone gap and review envelopes retain their independent

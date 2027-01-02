@@ -16,9 +16,10 @@ module Legion
 
           include Legion::JSON::Helper
 
-          extend self # rubocop:disable Style/ModuleFunction -- Singleton entry points use the included native helpers.
+          extend self
 
-          IDENTITY_FIELDS = %i[scope_ref operation_id input_ref input_digest receipt_ref receipt_digest candidate_ref candidate_digest].freeze
+          IDENTITY_FIELDS = %i[scope_ref operation_id input_ref input_digest receipt_ref receipt_digest candidate_ref candidate_digest source_path
+                               source_digest].freeze
 
           def managed?(generation:, **)
             IDENTITY_FIELDS.any? { |key| generation.key?(key) }
@@ -28,6 +29,10 @@ module Legion
           # observe or record a new Developer operation.
           def reconcile(generation:, **)
             unknown = { success: false, reason: :unknown_identity, activated: false }
+            resolved = resolve_generation(generation: generation)
+            return unknown.merge(reason: resolved[:reason]) unless resolved[:success]
+
+            generation = resolved[:generation]
             return unknown unless valid_identity?(generation: generation)
             return unknown.merge(reason: :workflow_unavailable) unless defined?(Legion::Extensions::Developer::Helpers::ProjectRequest)
 
@@ -59,6 +64,16 @@ module Legion
             generation.slice(*IDENTITY_FIELDS).merge(candidate_identity).merge(
               success: false, reason: :shared_construction_required, action: :receipt_reconciled, activated: false
             )
+          end
+
+          def resolve_generation(generation:, **)
+            return { success: true, generation: generation } unless generation.key?(:generation_id)
+
+            record = get(id: generation[:generation_id])
+            return { success: false, reason: :unknown_identity } unless record && managed?(generation: record)
+            return { success: false, reason: :identity_conflict } unless generation.slice(*IDENTITY_FIELDS).all? { |key, value| record[key] == value }
+
+            { success: true, generation: generation.merge(record.slice(*IDENTITY_FIELDS)) }
           end
 
           def valid_identity?(generation:, **)
@@ -110,9 +125,26 @@ module Legion
                                       role: 'candidate', context: context)
             return unless lineage_matches?(document: candidate, assignment: assignment) && candidate[:claim] == 'project_candidate' &&
                           reference?(value: candidate[:operation_id]) && candidate[:manifest].is_a?(Hash) &&
-                          candidate[:manifest] == result[:candidate_manifest]
+                          candidate[:manifest] == result[:candidate_manifest] && candidate_sources_match?(candidate: candidate, generation: generation)
 
             result
+          end
+
+          def candidate_sources_match?(candidate:, generation:, **)
+            sources = candidate[:sources]
+            manifest = candidate[:manifest]
+            return false unless sources.is_a?(Hash) && sources.keys.sort == manifest.keys.sort
+            return false unless sources.all? do |path, source|
+              entry = manifest[path]
+              source.is_a?(String) && entry.is_a?(Hash) && entry[:byte_length] == source.bytesize && entry[:sha256] == Digest::SHA256.hexdigest(source)
+            end
+            return true unless generation.key?(:source_path) || generation.key?(:source_digest)
+
+            path = generation[:source_path]
+            return false unless reference?(value: path)
+
+            entry = manifest[path.to_sym] || manifest[path]
+            entry && entry[:sha256] == generation[:source_digest]
           end
 
           def result_acknowledged?(generation:, assignment:, payload:, **)
@@ -154,19 +186,41 @@ module Legion
             result.merge(success: true, action: :review_recorded, generation_id: id, verdict: review[:verdict], activated: false)
           end
 
-          def persist(generation:)
-            existing = get(id: generation[:id])
-            if managed?(generation: generation) || (existing && managed?(generation: existing))
-              reconciled = reconcile(generation: generation)
-              return reconciled unless reconciled[:action] == :receipt_reconciled
-
-              generation = generation.merge(reconciled.slice(*IDENTITY_FIELDS))
-              if existing
-                return existing if existing.slice(*IDENTITY_FIELDS) == generation.slice(*IDENTITY_FIELDS)
-
-                return { success: false, reason: :identity_conflict }
-              end
+          def persist(generation:, **)
+            if generation[:id] && generation[:generation_id] && generation[:id] != generation[:generation_id]
+              return { success: false,
+                       reason:  :identity_conflict }
             end
+
+            generation = generation.merge(id: generation[:id] || generation[:generation_id]).except(:generation_id)
+            existing = get(id: generation[:id])
+            managed = managed?(generation: generation) || (existing && managed?(generation: existing))
+            rows = generation_records
+            return persist_managed(generation: generation, existing: existing, rows: rows) if managed
+
+            persist_record(generation: generation, rows: rows)
+          end
+
+          def persist_managed(generation:, existing:, rows:, **)
+            return { success: false, reason: :invalid_generation, activated: false } unless reference?(value: generation[:id])
+            return { success: false, reason: :data_unavailable, activated: false } unless rows
+
+            reconciled = reconcile(generation: generation)
+            return reconciled unless reconciled[:action] == :receipt_reconciled
+
+            generation = generation.merge(reconciled.slice(*IDENTITY_FIELDS))
+            if existing
+              return existing if existing.slice(*IDENTITY_FIELDS) == generation.slice(*IDENTITY_FIELDS)
+              return bind_historical(record: existing, generation: generation, rows: rows) unless managed?(generation: existing)
+
+              return { success: false, reason: :identity_conflict }
+            end
+            return { success: false, reason: :data_unavailable, activated: false } unless local_data_connected?
+
+            persist_record(generation: generation, rows: rows)
+          end
+
+          def persist_record(generation:, rows:, **)
             record = {
               id:                 generation[:id],
               gap_id:             generation[:gap_id],
@@ -183,16 +237,37 @@ module Legion
               developer_identity: json_dump(generation.slice(*IDENTITY_FIELDS))
             }
 
-            if (rows = generation_records)
+            if rows
               rows.insert(record)
             else
               store[record[:id]] = decode(record: record)
             end
 
-            decode(record: record)
+            decode(record: rows ? rows.where(id: record[:id]).first : record)
           end
 
-          def list(status: nil)
+          # The original owner must supply both the exact candidate path and source
+          # digest. Neither a filename nor approval is a mapping by itself.
+          def bind_historical(record:, generation:, rows:, **)
+            digest = generation[:source_digest]
+            return { success: false, reason: :identity_conflict } unless reference?(value: generation[:source_path]) &&
+                                                                         digest.is_a?(String) && digest.match?(/\A[0-9a-f]{64}\z/)
+
+            path = record[:file_path]
+            return { success: false, reason: :source_unavailable } unless path.is_a?(String) && ::File.file?(path)
+
+            source = ::File.binread(path)
+            return { success: false, reason: :source_mismatch } unless Digest::SHA256.hexdigest(source) == digest
+            return { success: false, reason: :data_unavailable, activated: false } unless local_data_connected?
+
+            updates = { developer_identity: json_dump(generation.slice(*IDENTITY_FIELDS)) }
+            original = record.slice(:id, :file_path, :name, :developer_identity)
+            return { success: false, reason: :identity_conflict } unless rows.where(original).update(updates) == 1
+
+            decode(record: rows.where(id: record[:id]).first)
+          end
+
+          def list(status: nil, **)
             if (rows = generation_records)
               ds = rows
               ds = ds.where(status: status) if status
@@ -204,7 +279,7 @@ module Legion
             end
           end
 
-          def get(id:)
+          def get(id:, **)
             if (rows = generation_records)
               record = rows.where(id: id).first
               decode(record: record) if record
@@ -215,7 +290,13 @@ module Legion
 
           def update_status(id:, status:, review: nil, **)
             record = get(id: id)
-            if record && managed?(generation: record)
+            return { success: false, reason: :not_found, activated: false } unless record
+
+            managed = managed?(generation: record)
+            rows = generation_records
+            if managed
+              return { success: false, reason: :data_unavailable, activated: false } unless rows
+
               result = reconcile(generation: record)
               return result unless result[:action] == :receipt_reconciled
               return result.merge(success: false, reason: :managed_effect_retired) unless review
@@ -226,15 +307,22 @@ module Legion
             end
             updates[:approved_at] = Time.now if status == 'approved' && !managed?(generation: record || {})
 
-            if (rows = generation_records)
-              return { success: false, reason: :not_found, activated: false } unless rows.where(id: id).update(updates) == 1
+            return { success: false, reason: :data_unavailable, activated: false } if managed && !local_data_connected?
+
+            if rows
+              target = rows.where(id: id)
+              target = target.where(developer_identity: record[:developer_identity]) if managed
+              return { success: false, reason: :identity_conflict, activated: false } unless target.update(updates) == 1
             elsif store[id]
               store[id].merge!(updates)
             end
             { success: true, activated: false }
           end
 
-          def record_usage(id:)
+          def record_usage(id:, **)
+            record = get(id: id)
+            return { success: false, reason: :managed_effect_retired, activated: false } if record && managed?(generation: record)
+
             if (rows = generation_records)
               rows.where(id: id).update(
                 usage_count:  Sequel.expr(:usage_count) + 1,
@@ -246,7 +334,7 @@ module Legion
             end
           end
 
-          def load_on_boot
+          def load_on_boot(**)
             approved = list(status: 'approved')
             loaded = 0
 
@@ -284,6 +372,8 @@ module Legion
             require 'legion/extensions/codegen/local_models/generated_function'
             Legion::Data::Model::Local::Codegen::GeneratedFunction.on(database: local_data_connection)
           end
+
+          private :bind_historical, :candidate_sources_match?, :resolve_generation, :persist_managed, :persist_record
         end
       end
     end

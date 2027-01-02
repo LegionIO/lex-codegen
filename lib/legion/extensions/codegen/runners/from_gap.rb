@@ -47,7 +47,7 @@ module Legion
           def generate(gap: nil, **opts)
             registry = Legion::Extensions::Codegen::Helpers::GeneratedRegistry
             identity = gap || normalize_gap_event(payload: opts).merge(opts.slice(*registry::IDENTITY_FIELDS, :generation_id))
-            return registry.reconcile(generation: identity) if gap.nil? || registry.managed?(generation: identity)
+            return registry.reconcile(generation: identity) if gap.nil? || identity.key?(:generation_id) || registry.managed?(generation: identity)
 
             tier = Legion::Extensions::Codegen::Helpers::TierClassifier.classify(gap: gap)
             case gap[:type].to_sym
@@ -64,7 +64,7 @@ module Legion
               end
             end
           rescue IOError, SystemCallError, Timeout::Error => e
-            raise if gap.nil? || registry.managed?(generation: identity)
+            raise if gap.nil? || identity.key?(:generation_id) || registry.managed?(generation: identity)
 
             handle_exception(e, level: :warn, operation: :generate)
             { success: false, reason: :generation_error, error: e.message }

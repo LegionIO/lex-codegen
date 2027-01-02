@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.31] - 2027-01-01
+
+### Fixed
+
+- Resolve delayed managed generation IDs against their original durable receipt bindings, rejecting conflicting identity fields and changed candidate source manifests.
+- Require the named local Data store for managed receipt persistence. Allow an original owner to bind a historical row only with an exact immutable candidate source path/digest and matching original file bytes, preserving all historical fields through a conditional update.
+- Do not count managed receipt reads as generated-function usage or report a missing registry row as an updated status.
+
 ## [0.2.30] - 2027-01-01
 
 ### Fixed

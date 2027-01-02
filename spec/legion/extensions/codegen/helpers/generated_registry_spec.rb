@@ -124,6 +124,15 @@ RSpec.describe 'Developer receipt reconciliation' do
   end
   let(:owner) { double('ProjectRequest', effect: { success: true, state: :completed, receipt: receipt }) }
 
+  around do |example|
+    Dir.mktmpdir('codegen-receipts') do |root|
+      Legion::Data::Local.setup(database: File.join(root, 'receipt.sqlite3'))
+      example.run
+    ensure
+      Legion::Data::Local.shutdown
+    end
+  end
+
   before do
     registry.reset!
     allow(owner).to receive(:read_material) do |reference:, **|
@@ -163,6 +172,66 @@ RSpec.describe 'Developer receipt reconciliation' do
     expect(Legion::JSON.load(record[:review_verdict])).to include(verdict: 'revise')
     expect(registry.update_status(id: 'gen-1', status: 'approved')).to include(success: false)
     expect(registry.load_on_boot).to eq(0)
+    expect(registry.record_usage(id: 'gen-1')).to include(success: false, reason: :managed_effect_retired)
+    expect(registry.get(id: 'gen-1')[:usage_count]).to eq(0)
+  end
+
+  it 'reconciles the original stored generation ID and refuses a conflicting delayed binding' do
+    registry.persist(generation: generation)
+    result = Legion::Extensions::Codegen::Runners::FromGap.generate(generation_id: 'gen-1')
+    expect(result).to include(identity.merge(success: false, reason: :shared_construction_required, activated: false))
+    expect(registry.reconcile(generation: { generation_id: 'gen-1', receipt_ref: 'other' })).to include(reason: :identity_conflict)
+    expect(registry.reconcile(generation: { generation_id: 'missing' }.merge(identity))).to include(reason: :unknown_identity)
+  end
+
+  it 'refuses managed receipt persistence without its durable Data store' do
+    Legion::Data::Local.shutdown
+    expect(owner).not_to receive(:effect)
+    expect(registry.persist(generation: generation)).to include(success: false, reason: :data_unavailable)
+    expect(registry.list).to be_empty
+  end
+
+  it 'requires an actual generation ID before persisting a managed binding' do
+    [nil, ''].each do |id|
+      expect(registry.persist(generation: generation.merge(id: id))).to include(success: false, reason: :invalid_generation)
+    end
+    expect(registry.list).to be_empty
+  end
+
+  %i[persist update_status].each do |operation|
+    it "refuses #{operation} if durable Data disconnects during the owner read" do
+      registry.persist(generation: generation) if operation == :update_status
+      allow(owner).to receive(:effect) do
+        Legion::Data::Local.shutdown
+        { success: true, state: :completed, receipt: receipt }
+      end
+      result = if operation == :persist
+                 registry.persist(generation: generation)
+               else
+                 registry.update_status(id: 'gen-1', status: 'pending', review: { verdict: :approve })
+               end
+      expect(result).to include(success: false, reason: :data_unavailable)
+      expect(registry.list).to be_empty
+    end
+  end
+
+  it 'binds owner-supplied historical source proof without changing its original fields' do
+    Dir.mktmpdir('codegen-history') do |root|
+      path = File.join(root, 'renamed.rb')
+      File.write(path, 'changed')
+      original = registry.persist(generation: generation.except(*registry::IDENTITY_FIELDS).merge(file_path: path, attempt_count: 3))
+      registry.update_status(id: 'gen-1', status: 'approved')
+      source = { source_path: 'lib/original.rb', source_digest: Digest::SHA256.hexdigest('original') }
+      mapped = generation.merge(source)
+      expect(registry.persist(generation: mapped)).to include(reason: :source_mismatch)
+      File.write(path, 'original')
+      bound = registry.persist(generation: mapped)
+      expect(bound).to include(identity.merge(candidate_identity).merge(source).merge(id: 'gen-1', file_path: path, attempt_count: 3, status: 'approved'))
+      expect(bound[:created_at]).to eq(original[:created_at])
+      expect(registry.persist(generation: mapped.merge(file_path: '/tmp/other.rb'))).to eq(bound)
+      expect(Kernel).not_to receive(:load)
+      expect(registry.load_on_boot).to eq(0)
+    end
   end
 
   context 'with optional Developer LOCAL custody' do
@@ -211,7 +280,7 @@ RSpec.describe 'Developer receipt reconciliation' do
 
   it 'retains the original binding and verdict across named local-store reopen and reconnect' do
     local = Legion::Data::Local
-    raise 'local store must start disconnected' if local.connected?
+    local.shutdown
 
     Dir.mktmpdir('codegen-registry') do |root|
       database = File.join(root, 'test.sqlite3')
@@ -268,6 +337,14 @@ RSpec.describe 'Developer receipt reconciliation' do
     let(:result_document) { super().merge(candidate_manifest: {}) }
 
     it 'refuses reconciliation' do
+      expect(registry.reconcile(generation: identity)).to include(success: false, reason: :unknown_identity)
+    end
+  end
+
+  context 'with an internally inconsistent immutable candidate manifest' do
+    let(:candidate) { super().merge(sources: { 'lib/original.rb' => 'changed' }) }
+
+    it 'refuses the result even when result and candidate repeat the same manifest' do
       expect(registry.reconcile(generation: identity)).to include(success: false, reason: :unknown_identity)
     end
   end
@@ -331,14 +408,14 @@ RSpec.describe 'Developer receipt reconciliation' do
     registry.persist(generation: generation)
     result = Legion::Extensions::Codegen::Runners::ReviewHandler.handle_verdict(generation_id: 'gen-1', verdict: 'approve', receipt_ref: 'other')
     expect(result).to include(success: false, reason: :identity_conflict)
-    expect(registry.get(id: 'gen-1')).not_to have_key(:review_verdict)
+    expect(registry.get(id: 'gen-1')[:review_verdict]).to be_nil
   end
 
   it 'refuses an unknown managed verdict without recording it' do
     registry.persist(generation: generation)
     result = registry.review(id: 'gen-1', review: { verdict: :other })
     expect(result).to include(success: false, reason: :unknown_verdict, activated: false)
-    expect(registry.get(id: 'gen-1')).not_to have_key(:review_verdict)
+    expect(registry.get(id: 'gen-1')[:review_verdict]).to be_nil
   end
 
   it 'does not swallow a transient owner exception on native event delivery' do
