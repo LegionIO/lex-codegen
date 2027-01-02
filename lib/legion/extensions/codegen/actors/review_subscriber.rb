@@ -7,7 +7,7 @@ module Legion
     module Codegen
       module Actor
         class ReviewSubscriber < Legion::Extensions::Actors::Subscription
-          QUEUE = Legion::Extensions::Codegen::Transport::Queues::ReviewCompleted if defined?(Legion::Extensions::Codegen::Transport::Queues::ReviewCompleted)
+          QUEUE = Legion::Extensions::Codegen::Transport::Queues::ReviewCompleted
 
           use_runner true
           generate_task false
@@ -19,6 +19,7 @@ module Legion
 
           def runner_class = Legion::Extensions::Codegen::Runners::ReviewHandler
           def runner_function = 'handle_verdict'
+          def queue = QUEUE
         end
       end
     end

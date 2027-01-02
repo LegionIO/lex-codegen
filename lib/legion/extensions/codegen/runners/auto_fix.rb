@@ -76,11 +76,11 @@ module Legion
 
           def list_fixes(status: nil, **)
             ds = fix_records
-            return { fixes: [], count: 0 } unless ds
+            return { success: false, reason: :data_unavailable, fixes: [], count: 0 } unless ds
 
             ds = ds.where(status: status) if status
             fixes = ds.order(Sequel.desc(:created_at)).limit(50).all
-            { fixes: fixes, count: fixes.size }
+            { success: true, fixes: fixes, count: fixes.size }
           rescue Sequel::Error, IOError, SystemCallError => e
             handle_exception(e, level: :warn, operation: :list_fixes)
             { fixes: [], count: 0, success: false, reason: :persistence_failed }

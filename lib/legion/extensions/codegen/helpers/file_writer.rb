@@ -7,7 +7,7 @@ module Legion
     module Codegen
       module Helpers
         class FileWriter
-          def initialize(base_path:)
+          def initialize(base_path:, **)
             @base_path = base_path
           end
 

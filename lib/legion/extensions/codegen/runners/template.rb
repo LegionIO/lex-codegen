@@ -1,10 +1,14 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+require 'legion/extensions/codegen/helpers/template_engine'
+
 module Legion
   module Extensions
     module Codegen
       module Runners
         module Template
+          include Legion::Logging::Helper
           extend self # rubocop:disable Style/ModuleFunction
 
           TEMPLATE_REQUIRED_VARS = {
@@ -23,20 +27,23 @@ module Legion
           }.freeze
 
           def list_templates(**)
-            { success: true, templates: Helpers::Constants::TEMPLATE_TYPES }
+            { success: true, templates: Legion::Extensions::Codegen::Helpers::Constants::TEMPLATE_TYPES }
           end
 
           def render_template(template_type:, variables: {}, **)
-            engine  = Helpers::TemplateEngine.new
+            engine  = Legion::Extensions::Codegen::Helpers::TemplateEngine.new
             content = engine.render(template_type, variables)
             { success: true, content: content, template_type: template_type }
           rescue ArgumentError => e
+            handle_exception(e, level: :warn, operation: :render_template)
             { success: false, error: e.message }
           end
 
           def template_variables(template_type:, **)
             key = template_type.to_sym
-            return { success: false, error: "Unknown template type: #{template_type}" } unless Helpers::Constants::TEMPLATE_TYPES.include?(key)
+            unless Legion::Extensions::Codegen::Helpers::Constants::TEMPLATE_TYPES.include?(key)
+              return { success: false, error: "Unknown template type: #{template_type}" }
+            end
 
             required = TEMPLATE_REQUIRED_VARS.fetch(key, [])
             { success: true, template_type: key, required_variables: required }

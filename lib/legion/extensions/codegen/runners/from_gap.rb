@@ -3,6 +3,7 @@
 require 'securerandom'
 require 'fileutils'
 require 'timeout'
+require 'prism'
 require 'legion/logging'
 require 'legion/settings'
 require 'legion/extensions/codegen/helpers/tier_classifier'
@@ -79,8 +80,8 @@ module Legion
             log.unknown 'action=gaia_llm_call source=lex-codegen operation=generate_runner_method api=chat ' \
                         "input_bytes=#{prompt.bytesize} generation_id=#{generation_id}"
             response = llm_chat(
-              message: prompt, tools: [], tool_choice: { mode: :none }, debate: false, **opts.slice(*CHAT_OPTIONS),
-              caller: { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap', operation: 'generate_runner_method',
+              message: prompt, **opts.slice(*CHAT_OPTIONS),
+              caller:  { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap', operation: 'generate_runner_method',
                         requested_by: { type: :service, identity: 'codegen', credential: :internal } }
             )
 
@@ -119,8 +120,8 @@ module Legion
             generation_id = "gen_edit_#{SecureRandom.hex(8)}"
             prompt = existing_file_prompt(gap: gap, target: target)
             response = llm_chat(
-              message: prompt, tools: [], tool_choice: { mode: :none }, debate: false, **opts.slice(*CHAT_OPTIONS),
-              caller: { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap',
+              message: prompt, **opts.slice(*CHAT_OPTIONS),
+              caller:  { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap',
                         operation: 'generate_existing_file',
                         requested_by: { type: :service, identity: 'codegen', credential: :internal } }
             )
@@ -180,7 +181,7 @@ module Legion
             log.unknown 'action=gaia_llm_call source=lex-codegen operation=implement_stub api=chat ' \
                         "input_bytes=#{prompt.bytesize} extension=#{context[:name]}"
             response = llm_chat(
-              message: prompt, system: STUB_IMPLEMENTATION_INSTRUCTIONS, tools: [], tool_choice: { mode: :none }, debate: false,
+              message: prompt, system: STUB_IMPLEMENTATION_INSTRUCTIONS,
               **opts.slice(*CHAT_OPTIONS),
               caller: { source: 'lex-codegen', extension: 'lex-codegen', component: 'from_gap', operation: 'implement_stub',
                         requested_by: { type: :service, identity: 'codegen', credential: :internal } }
@@ -210,7 +211,7 @@ module Legion
 
           def llm_available?
             # The host can load its optional LLM after Codegen. Version 0.16.61
-            # introduced one-shot keyword chat with tool and debate options.
+            # introduced the keyword chat surface used by these callers.
             return false unless defined?(Legion::LLM::Helper) && defined?(Legion::LLM::VERSION)
             return false if Gem::Version.new(Legion::LLM::VERSION) < Gem::Version.new('0.16.61')
 
@@ -346,10 +347,8 @@ module Legion
 
           # A truncated or malformed response is a generation failure, never an artifact.
           def ruby_syntax_error(code)
-            RubyVM::InstructionSequence.compile(code)
-            nil
-          rescue SyntaxError, ArgumentError => e
-            e.message
+            parsed = Prism.parse(code)
+            parsed.errors.map(&:message).join('; ') unless parsed.success?
           end
 
           def generate_companion_spec

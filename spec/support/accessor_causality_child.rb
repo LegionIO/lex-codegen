@@ -43,4 +43,5 @@ sources = methods.to_h do |member|
   absolute = member.source_location.first
   [absolute.delete_prefix("#{input.fetch(:source_root)}/"), { path: absolute, sha256: Digest::SHA256.file(absolute).hexdigest }]
 end
-puts JSON.generate({ result: result, requests: requests, pid: Process.pid, sources: sources })
+# Preserve the existing single-line snapshot framing; string contents stay escaped.
+puts Legion::JSON.dump({ result: result, requests: requests, pid: Process.pid, sources: sources }).delete("\n")

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/codegen/helpers/generated_registry'
+require 'legion/settings/helper'
+require 'legion/extensions/codegen/settings'
 
 module Legion
   module Extensions
@@ -8,6 +10,7 @@ module Legion
       module Runners
         module ReviewHandler
           include Legion::Logging::Helper
+          include Legion::Settings::Helper
           extend self
 
           def handle_verdict(review: nil, **payload)
@@ -33,6 +36,9 @@ module Legion
             else
               { success: false, reason: :unknown_verdict, verdict: review[:verdict] }
             end
+          rescue ArgumentError, NameError, TypeError => e
+            handle_exception(e, level: :error, handled: false, operation: :handle_verdict)
+            raise
           rescue StandardError => e
             raise if event || registry.managed?(generation: record || review)
 
@@ -53,7 +59,7 @@ module Legion
           end
 
           def approve(record, review)
-            Helpers::GeneratedRegistry.update_status(id: record[:id], status: 'approved')
+            Legion::Extensions::Codegen::Helpers::GeneratedRegistry.update_status(id: record[:id], status: 'approved')
 
             if defined?(Legion::MCP::Server) && record[:file_path] && File.exist?(record[:file_path])
               begin
@@ -67,20 +73,16 @@ module Legion
           end
 
           def park(record, reason, issues = nil)
-            Helpers::GeneratedRegistry.update_status(id: record[:id], status: 'parked')
+            Legion::Extensions::Codegen::Helpers::GeneratedRegistry.update_status(id: record[:id], status: 'parked')
             { success: true, action: :parked, generation_id: record[:id], reason: reason, issues: issues }
           end
 
           def handle_revise(record, review)
-            max_retries = if defined?(Legion::Settings)
-                            Legion::Settings.dig(:codegen, :self_generate, :validation, :max_retries) || 2
-                          else
-                            2
-                          end
+            max_retries = settings.fetch(:review, {}).fetch(:max_retries) { Legion::Extensions::Codegen.default_settings[:review][:max_retries] }
 
             return park(record, 'max_retries_exceeded', review[:issues]) if (record[:attempt_count] || 0) >= max_retries
 
-            Helpers::GeneratedRegistry.update_status(id: record[:id], status: 'pending')
+            Legion::Extensions::Codegen::Helpers::GeneratedRegistry.update_status(id: record[:id], status: 'pending')
             { success: true, action: :retry_queued, generation_id: record[:id], attempt: (record[:attempt_count] || 0) + 1 }
           end
         end

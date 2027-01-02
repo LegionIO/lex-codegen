@@ -9,7 +9,7 @@ module Legion
         module SiblingContext
           extend self
 
-          def sibling_api_contract(siblings:)
+          def sibling_api_contract(siblings:, **)
             entries = siblings.map do |sibling|
               methods = defined_method_lines(source: sibling[:source])
               entry = "Sibling file: #{sibling[:path]}#{"\n#{methods.join("\n")}" unless methods.empty?}"

@@ -14,6 +14,13 @@ RSpec.describe Legion::Extensions::Codegen::Client do
     end
   end
 
+  it 'retains native Codegen settings for a standalone client without Host registration' do
+    allow(Legion::Settings::Extensions).to receive(:find_extension).and_return(nil)
+    allow(Legion::Settings).to receive(:[]).and_call_original
+    allow(Legion::Settings).to receive(:[]).with(:extensions).and_return(codegen: { review: { max_retries: 0 } })
+    expect(client.settings[:review][:max_retries]).to eq(0)
+  end
+
   describe 'runner delegation' do
     it 'responds to scaffold_extension' do
       expect(client).to respond_to(:scaffold_extension)

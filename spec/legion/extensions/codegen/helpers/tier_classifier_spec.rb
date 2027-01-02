@@ -31,10 +31,20 @@ RSpec.describe Legion::Extensions::Codegen::Helpers::TierClassifier do
       expect(described_class.classify(gap: gap)).to eq(:complex)
     end
 
-    it 'falls back to default threshold of 10 when Settings unavailable' do
+    it 'uses the canonical defaults without a legacy overlay' do
       allow(Legion::Settings).to receive(:dig).and_return(nil)
       gap = { occurrence_count: 10 }
       expect(described_class.classify(gap: gap)).to eq(:simple)
+    end
+
+    it 'uses explicit native extension settings ahead of the legacy default' do
+      allow(described_class).to receive(:settings).and_return(generation: { simple_max_occurrences: 0 })
+      expect(described_class.classify(gap: { occurrence_count: 1 })).to eq(:complex)
+    end
+
+    it 'retains canonical values for a standalone partial settings section' do
+      allow(described_class).to receive(:settings).and_return(generation: { enabled: false })
+      expect(described_class.classify(gap: { occurrence_count: 11 })).to eq(:complex)
     end
   end
 end

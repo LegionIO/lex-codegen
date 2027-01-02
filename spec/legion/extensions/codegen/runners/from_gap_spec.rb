@@ -123,8 +123,8 @@ RSpec.describe Legion::Extensions::Codegen::Runners::FromGap do
         result = runner.generate_runner_method(gap: gap, task_id: 'task')
         expect(result).to include(success: true, code: llm_response.content, generation_id: a_string_starting_with('gen_'))
         expect(chat).to have_received(:call).once.with(hash_including(
-                                                         message: a_string_including('greet user'), tools: [], tool_choice: { mode: :none }, debate: false,
-                                                         caller: a_hash_including(operation: 'generate_runner_method')
+                                                         message: a_string_including('greet user'),
+                                                         caller:  a_hash_including(operation: 'generate_runner_method')
                                                        ))
         expect(logged).to have_received(:unknown).once.with(a_string_including('operation=generate_runner_method', result[:generation_id]))
       end
@@ -288,11 +288,12 @@ generation_id: a_string_starting_with('gen_'))
         expect(result[:file_path]).to eq(stub_file.path)
       end
 
-      it 'keeps the pinned route and output budget without letting caller options override generation controls' do
+      it 'keeps route and budget while leaving eligible tools and debate to the native helper' do
         result = runner.implement_stub(file_path: stub_file.path, context: context, **pinned_route, debate: true, tools: [:other])
 
         expect(result).to include(success: true, code: generated_code)
-        expect(chat).to have_received(:call).once.with(hash_including(pinned_route.merge(tools: [], debate: false)))
+        expect(chat).to have_received(:call).once.with(hash_including(pinned_route))
+        expect(chat).to have_received(:call).with(hash_not_including(:tools, :tool_choice, :debate))
         expect(File.read(stub_file.path)).to eq(stub_content)
       end
 
@@ -309,9 +310,9 @@ generation_id: a_string_starting_with('gen_'))
         expect(File.read(stub_file.path)).to eq(stub_content)
         expect(chat).to have_received(:call).once.with(
           message: a_string_including('attention focus', 'spotlight', stub_content),
-          system: described_class::STUB_IMPLEMENTATION_INSTRUCTIONS, tools: [], tool_choice: { mode: :none }, debate: false,
-          caller: a_hash_including(extension: 'lex-codegen', component: 'from_gap', operation: 'implement_stub',
-                                   requested_by: a_hash_including(type: :service))
+          system:  described_class::STUB_IMPLEMENTATION_INSTRUCTIONS,
+          caller:  a_hash_including(extension: 'lex-codegen', component: 'from_gap', operation: 'implement_stub',
+                                    requested_by: a_hash_including(type: :service))
         )
         expect(logged).to have_received(:unknown).once.with(a_string_including('operation=implement_stub', 'extension=lex-focus'))
       end

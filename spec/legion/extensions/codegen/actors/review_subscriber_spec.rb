@@ -23,6 +23,7 @@ RSpec.describe 'ReviewSubscriber native runner dispatch' do
     actor = Legion::Extensions::Codegen::Actor::ReviewSubscriber
     expect(actor.new.runner_class).to eq(Legion::Extensions::Codegen::Runners::ReviewHandler)
     expect(actor.new.runner_function).to eq('handle_verdict')
+    expect(actor.new.queue).to eq(Legion::Extensions::Codegen::Transport::Queues::ReviewCompleted)
     expect(actor.instance_variable_get(:@use_runner)).to be(true)
     expect(actor.instance_variable_get(:@generate_task)).to be(false)
     expect(actor.instance_variable_get(:@check_subtask)).to be(true)

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.32] - 2027-01-01
+
+### Fixed
+
+- Select the existing historical gap/review queues with the native subscription `queue` method; preserve runner/lifecycle controls and bindings without creating another consumer.
+- Preserve business priority/type and original managed identities through native producer serialization, including the original registry generation ID.
+- Refuse a fresh Eval review publication for a managed receipt while retaining native standalone review publication.
+- Keep managed review bookkeeping a negative `shared_construction_required` result so recording a verdict cannot become a completed construction or start a normal successor. Refuse corrupt stored identity before standalone loading.
+- Use native Codegen defaults for standalone classification/review controls while importing existing MCP-owned settings as compatibility defaults. Keep explicit false/zero settings, fully qualified constants, native error reporting and explicit validation/list result status.
+- Leave eligible tools and optional debate to the normal Legion LLM helper instead of forcing an empty tool set or per-request disablement. Provider/route/budget options retain their existing interface.
+- Require the verified `legion-data >= 1.11.13` named-model surface for durable registry operations.
+
 ## [0.2.31] - 2027-01-01
 
 ### Fixed

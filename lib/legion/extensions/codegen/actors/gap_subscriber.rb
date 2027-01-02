@@ -7,7 +7,7 @@ module Legion
     module Codegen
       module Actor
         class GapSubscriber < Legion::Extensions::Actors::Subscription
-          QUEUE = Legion::Extensions::Codegen::Transport::Queues::GapDetected if defined?(Legion::Extensions::Codegen::Transport::Queues::GapDetected)
+          QUEUE = Legion::Extensions::Codegen::Transport::Queues::GapDetected
 
           use_runner true
           generate_task false
@@ -19,6 +19,7 @@ module Legion
 
           def runner_class = Legion::Extensions::Codegen::Runners::FromGap
           def runner_function = 'generate'
+          def queue = QUEUE
         end
       end
     end

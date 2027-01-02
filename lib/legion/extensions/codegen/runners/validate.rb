@@ -25,7 +25,7 @@ module Legion
           REQUIRED_GEMSPEC_FIELDS = %w[name version authors email summary description homepage license].freeze
 
           def validate_structure(path:, **)
-            return { valid: false, missing: [], present: [], error: 'Path must be a string' } unless path.is_a?(String)
+            return { success: false, valid: false, missing: [], present: [], error: 'Path must be a string' } unless path.is_a?(String)
 
             present, missing = REQUIRED_FILES.partition { |rel| ::File.file?(::File.join(path, rel)) }
             gemspec = gemspec_path(path: path)
@@ -36,18 +36,18 @@ module Legion
             (version && ::File.file?("#{version}/version.rb") ? present : missing) << 'lib/legion/extensions/<name>/version.rb'
             missing.concat(missing_sources(entry: entry, path: path)) if entry
 
-            { valid: missing.empty?, missing: missing, present: present }
+            { success: missing.empty?, valid: missing.empty?, missing: missing, present: present }
           rescue IOError, SystemCallError => e
             handle_exception(e, level: :warn, operation: :validate_structure)
-            { valid: false, missing: [], present: [], error: e.message }
+            { success: false, valid: false, missing: [], present: [], error: e.message }
           end
 
           def validate_rubocop_config(path:, **)
             rubocop_path = ::File.join(path, '.rubocop.yml')
-            return { valid: false, issues: ['.rubocop.yml not found'] } unless ::File.file?(rubocop_path)
+            return { success: false, valid: false, issues: ['.rubocop.yml not found'] } unless ::File.file?(rubocop_path)
 
             config = YAML.safe_load_file(rubocop_path)
-            return { valid: false, issues: ['Expected a RuboCop configuration mapping'] } unless config.is_a?(Hash)
+            return { success: false, valid: false, issues: ['Expected a RuboCop configuration mapping'] } unless config.is_a?(Hash)
 
             issues = []
             inherited = config['inherit_gem']
@@ -61,27 +61,27 @@ module Legion
             target = config['AllCops']['TargetRubyVersion']&.to_s if config['AllCops'].is_a?(Hash)
             version = Legion::Extensions::Codegen::Helpers::Constants::DEFAULT_RUBY_VERSION
             issues << "AllCops/TargetRubyVersion should be #{version}" unless target == version || (standard && target.nil?)
-            { valid: issues.empty?, issues: issues }
+            { success: issues.empty?, valid: issues.empty?, issues: issues }
           rescue IOError, SystemCallError, Psych::Exception => e
             handle_exception(e, level: :warn, operation: :validate_rubocop_config)
-            { valid: false, issues: [e.message] }
+            { success: false, valid: false, issues: [e.message] }
           end
 
           def validate_gemspec(path:, **)
             file = gemspec_path(path: path)
-            return { valid: false, issues: ['No .gemspec file found'] } unless file
+            return { success: false, valid: false, issues: ['No .gemspec file found'] } unless file
 
             result = Prism.parse_file(file)
-            return { valid: false, issues: ['Invalid gemspec syntax'], path: file } unless result.success?
+            return { success: false, valid: false, issues: ['Invalid gemspec syntax'], path: file } unless result.success?
 
             fields = gemspec_fields(program: result.value)
             issues = (REQUIRED_GEMSPEC_FIELDS - fields).map { |field| "Missing gemspec field: #{field}" }
             issues << 'Missing rubygems_mfa_required metadata' unless fields.include?('rubygems_mfa_required')
             issues << 'Missing required_ruby_version' unless fields.include?('required_ruby_version')
-            { valid: issues.empty?, issues: issues, path: file }
+            { success: issues.empty?, valid: issues.empty?, issues: issues, path: file }
           rescue IOError, SystemCallError => e
             handle_exception(e, level: :warn, operation: :validate_gemspec)
-            { valid: false, issues: [e.message] }
+            { success: false, valid: false, issues: [e.message] }
           end
 
           private

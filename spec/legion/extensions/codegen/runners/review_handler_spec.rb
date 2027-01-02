@@ -18,6 +18,18 @@ RSpec.describe Legion::Extensions::Codegen::Runners::ReviewHandler do
   end
 
   describe '.handle_verdict' do
+    it 'propagates programming errors from the registry on explicit standalone calls' do
+      allow(Legion::Extensions::Codegen::Helpers::GeneratedRegistry).to receive(:get).and_raise(NoMethodError, 'invalid registry implementation')
+      expect { described_class.handle_verdict(review: { generation_id: 'gen_001', verdict: :approve }) }.to raise_error(NoMethodError)
+    end
+
+    it 'retains standalone retry defaults with a partial section and honors an explicit zero limit' do
+      allow(described_class).to receive(:settings).and_return(review: { enabled: false })
+      expect(described_class.handle_verdict(review: { generation_id: 'gen_001', verdict: :revise })).to include(action: :retry_queued)
+      allow(described_class).to receive(:settings).and_return(review: { enabled: false, max_retries: 0 })
+      expect(described_class.handle_verdict(review: { generation_id: 'gen_001', verdict: :revise })).to include(action: :parked)
+    end
+
     it 'holds an ambiguous historical decoded approval without activating its path' do
       review = { generation_id: 'gen_001', verdict: :approve, confidence: 0.9, issues: ['note'], scores: { clarity: 0.8 } }
       expect(described_class).not_to receive(:approve)

@@ -58,7 +58,7 @@ RSpec.describe Legion::Extensions::Codegen::Runners::Generate do
       expect(path).to eq(File.join(tmpdir, 'lex-water-log'))
       expect(client.validate_structure(path: path)).to include(valid: true, missing: [])
       expect(client.validate_gemspec(path: path)).to include(valid: true, issues: [])
-      expect(client.validate_rubocop_config(path: path)).to eq(valid: true, issues: [])
+      expect(client.validate_rubocop_config(path: path)).to eq(success: true, valid: true, issues: [])
       spec = File.read(File.join(path, 'lex-water-log.gemspec'))
       expect(spec).to include("spec.add_dependency 'legion-logging'")
       expect(spec).not_to include("spec.add_dependency 'legionio'")

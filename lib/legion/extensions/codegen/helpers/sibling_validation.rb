@@ -14,7 +14,7 @@ module Legion
             frozen? instance_method instance_methods method methods new respond_to?
           ].freeze
 
-          def cross_file_api_mismatches(code:, siblings:)
+          def cross_file_api_mismatches(code:, siblings:, **)
             siblings.filter_map do |sibling|
               owner = sibling_owner_constant(sibling[:path])
               next if owner.empty?

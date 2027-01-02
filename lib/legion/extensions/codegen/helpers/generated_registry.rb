@@ -183,7 +183,7 @@ module Legion
             updated = update_status(id: id, status: record[:status], review: review)
             return updated unless updated[:success]
 
-            result.merge(success: true, action: :review_recorded, generation_id: id, verdict: review[:verdict], activated: false)
+            result.merge(action: :review_recorded, generation_id: id, verdict: review[:verdict], activated: false)
           end
 
           def persist(generation:, **)
@@ -353,20 +353,23 @@ module Legion
             loaded
           end
 
-          def reset!
+          def reset!(**)
             @store = {}
           end
 
-          def store
+          def store(**)
             @store ||= {}
           end
 
           def decode(record:, **)
             identity = json_load(record[:developer_identity] || '{}')
+            raise TypeError, 'Stored Codegen receipt identity must be an object' unless identity.is_a?(Hash)
+            raise TypeError, 'Stored Codegen receipt identity has unsupported fields' if (identity.keys - IDENTITY_FIELDS).any?
+
             record.merge(identity.slice(*IDENTITY_FIELDS))
           end
 
-          def generation_records
+          def generation_records(**)
             return unless local_data_connected?
 
             require 'legion/extensions/codegen/local_models/generated_function'

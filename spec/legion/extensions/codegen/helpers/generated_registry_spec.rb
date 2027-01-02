@@ -165,7 +165,7 @@ RSpec.describe 'Developer receipt reconciliation' do
     expect(Kernel).not_to receive(:load)
     %i[revise approve revise].each do |verdict|
       result = Legion::Extensions::Codegen::Runners::ReviewHandler.handle_verdict(**identity, generation_id: 'gen-1', verdict: verdict)
-      expect(result).to include(success: true, action: :review_recorded, activated: false)
+      expect(result).to include(success: false, reason: :shared_construction_required, action: :review_recorded, activated: false)
     end
     record = registry.get(id: 'gen-1')
     expect(record).to include(identity.merge(status: 'pending', attempt_count: 0, usage_count: 0))
@@ -182,6 +182,57 @@ RSpec.describe 'Developer receipt reconciliation' do
     expect(result).to include(identity.merge(success: false, reason: :shared_construction_required, activated: false))
     expect(registry.reconcile(generation: { generation_id: 'gen-1', receipt_ref: 'other' })).to include(reason: :identity_conflict)
     expect(registry.reconcile(generation: { generation_id: 'missing' }.merge(identity))).to include(reason: :unknown_identity)
+  end
+
+  it 'carries the original producer identities through native message encoding and decoded runner inputs' do
+    registry.persist(generation: generation)
+    message = Legion::Extensions::Codegen::Transport::Messages::GapDetected.new(
+      generation_id: 'gen-1', gap_id: 'gap-1', type: 'unmatched_intent', priority: 0, encrypt: false
+    )
+    payload = Legion::JSON.load(message.encode_message)
+    expect(payload).to include(generation_id: 'gen-1', type: 'unmatched_intent', priority: 0)
+    expect(message.exchange).to eq(Legion::Extensions::Codegen::Transport::Exchanges::Codegen)
+    expect(Legion::Extensions::Codegen::Runners::FromGap.generate(**payload)).to include(reason: :shared_construction_required, activated: false)
+
+    review = Legion::Extensions::Codegen::Transport::Messages::CodeReviewRequested.new(generation: registry.get(id: 'gen-1'), encrypt: false)
+    review_payload = Legion::JSON.load(review.encode_message)
+    expect(review_payload).to include(identity.merge(candidate_identity).merge(generation_id: 'gen-1'))
+    expect(review).not_to receive(:validate_payload_size)
+    expect(review.publish).to include(success: false, reason: :shared_construction_required, activated: false)
+    delayed = Legion::Extensions::Codegen::Transport::Messages::CodeReviewRequested.new(generation: { generation_id: 'gen-1' })
+    expect(delayed).not_to receive(:validate_payload_size)
+    expect(delayed.publish).to include(identity.merge(success: false, reason: :shared_construction_required))
+    conflict = Legion::Extensions::Codegen::Transport::Messages::CodeReviewRequested.new(
+      generation: { id: 'gen-1', generation_id: 'unknown-standalone' }
+    )
+    expect(conflict).not_to receive(:validate_payload_size)
+    expect(conflict.publish).to include(success: false, reason: :identity_conflict, activated: false)
+    verdict = Legion::Extensions::Codegen::Runners::ReviewHandler.handle_verdict(**review_payload, verdict: 'revise')
+    expect(verdict).to include(success: false, action: :review_recorded, activated: false)
+    expect(verdict).not_to have_key(:next)
+    expect(registry.get(id: 'gen-1')).to include(status: 'pending', usage_count: 0, attempt_count: 0)
+  end
+
+  it 'refuses corrupt stored identity instead of treating it as standalone source' do
+    registry.persist(generation: generation)
+    model = Legion::Data::Model::Local::Codegen::GeneratedFunction.on(database: registry.local_data_connection)
+    ['[]', '{"unexpected":"value"}'].each do |identity|
+      model.where(id: 'gen-1').update(developer_identity: identity, status: 'approved')
+      expect { registry.load_on_boot }.to raise_error(TypeError, /Stored Codegen receipt identity/)
+    end
+  end
+
+  it 'keeps standalone review publication on the native message contract' do
+    message = Legion::Extensions::Codegen::Transport::Messages::CodeReviewRequested.new(
+      generation: { generation_id: 'standalone-1', code: 'standalone source' }, encrypt: false
+    )
+    exchange = double('native exchange', name: 'codegen')
+    allow(message).to receive(:exchange).and_return(exchange)
+    expect(exchange).to receive(:publish) do |body, **wire|
+      expect(Legion::JSON.load(body)).to include(generation_id: 'standalone-1', runner_code: 'standalone source')
+      expect(wire).to include(routing_key: 'eval.code_review.requested', content_type: 'application/json')
+    end
+    message.publish(content_type: 'application/json')
   end
 
   it 'refuses managed receipt persistence without its durable Data store' do

@@ -25,8 +25,11 @@ runners also accept the historical decoded event keywords (`gap_id`, `gap_type`,
 `confidence`, `issues`, `scores`). An explicit envelope takes precedence.
 Gap generation still accepts its existing inference options.
 
-The gap and review subscriptions now dispatch through those runners with the native
-Runner lifecycle. Decoded gap events only reconcile existing Developer work; they
+The gap and review subscriptions select the existing `codegen.gap_detected` and
+`codegen.review_completed` queues through the native `queue` method, retaining
+their original Codegen exchange bindings and Runner lifecycle. Producer messages
+preserve the original generation/receipt identities; decoded gap priority/type
+survive native envelope encoding. Decoded gap events only reconcile existing Developer work; they
 never submit a request or call Construction/Results. Supply the original
 `scope_ref`, `operation_id`, `input_ref`, `input_digest`, `receipt_ref` and
 `receipt_digest` returned by Developer `Results.record`. These identify the
@@ -46,9 +49,13 @@ references and verified candidate identity.
 This reports existing custody evidence; it does not execute Construction or return
 `next`. Unknown identity and an unavailable optional Developer owner remain failures;
 a skipped, uncertain or refused task never establishes a construction result.
+The existing `CodeReviewRequested` producer also refuses to publish a fresh Eval
+request for a managed receipt. Its negative result preserves the original refs;
+standalone review publication keeps the native message API and routing.
 
 `GeneratedRegistry.persist` retains these references in the existing named local
 Data store and refuses managed persistence when that store is unavailable. An
+installation requires `legion-data >= 1.11.13` for this named-model surface. An
 event with only its original `generation_id` can read that binding; conflicting
 supplied refs are refused. Candidate sources must match their complete manifest.
 
@@ -60,12 +67,15 @@ only those refs, preserving the original path, name, status, counters and timest
 Missing source proof or a conflicting binding is refused; filenames and approved
 status alone never establish a match. Managed reads do not increment usage.
 
-Managed reviews record their verdict with
+Managed reviews record their verdict while retaining `success: false` and
+`reason: :shared_construction_required`, with `action: :review_recorded` and
 `activated: false`, without changing approval status, queuing a revision or loading
 source. Managed rows never load on boot. Ambiguous decoded historical reviews are
 held. Explicit standalone gap and review envelopes retain their independent
 behavior; unbound historical rows still require owner reconciliation before a
 managed delivery cutover. No live cutover is implied by these source changes.
+Corrupt stored receipt identity raises through native exception handling; it
+cannot fall back to standalone boot loading.
 
 ### Subscription defaults
 
@@ -84,6 +94,14 @@ extensions:
 
 The separate `codegen.self_generate.enabled` cycle belongs to MCP settings; it
 does not change Codegen's local-only runner policy.
+Codegen's generation threshold and standalone review retry limit now live at
+`extensions.codegen.generation.simple_max_occurrences` (10) and
+`extensions.codegen.review.max_retries` (2). Existing MCP-owned
+`codegen.self_generate.tier.simple_max_occurrences` and
+`codegen.self_generate.validation.max_retries` values are imported as defaults;
+explicit extension settings win, including zero. Standalone Clients reuse the
+same defaults without requiring a Host bootstrap. Validation results retain
+their `valid` field and also return an explicit matching `success` status.
 
 ### Check an in-memory proposal
 

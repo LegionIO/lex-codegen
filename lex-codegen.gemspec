@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative 'lib/legion/extensions/codegen/version'
+require File.expand_path('lib/legion/extensions/codegen/version', __dir__)
 
 Gem::Specification.new do |spec|
   spec.name          = 'lex-codegen'
@@ -29,7 +29,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency 'erb'
   spec.add_dependency 'legion-cache',    '>= 1.3.11'
   spec.add_dependency 'legion-crypt',    '>= 1.4.9'
-  spec.add_dependency 'legion-data',     '>= 1.11.12'
+  spec.add_dependency 'legion-data',     '>= 1.11.13'
   spec.add_dependency 'legion-json',     '>= 1.2.1'
   spec.add_dependency 'legion-logging',  '>= 1.5.0'
   spec.add_dependency 'legion-settings', '>= 1.3.14'

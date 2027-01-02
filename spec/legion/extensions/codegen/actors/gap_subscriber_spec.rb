@@ -23,6 +23,7 @@ RSpec.describe 'GapSubscriber native runner dispatch' do
     actor = Legion::Extensions::Codegen::Actor::GapSubscriber
     expect(actor.new.runner_class).to eq(Legion::Extensions::Codegen::Runners::FromGap)
     expect(actor.new.runner_function).to eq('generate')
+    expect(actor.new.queue).to eq(Legion::Extensions::Codegen::Transport::Queues::GapDetected)
     expect(actor.instance_variable_get(:@use_runner)).to be(true)
     expect(actor.instance_variable_get(:@generate_task)).to be(false)
     expect(actor.instance_variable_get(:@check_subtask)).to be(true)
