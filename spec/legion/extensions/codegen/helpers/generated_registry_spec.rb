@@ -226,7 +226,8 @@ RSpec.describe 'Developer receipt reconciliation' do
     message = Legion::Extensions::Codegen::Transport::Messages::CodeReviewRequested.new(
       generation: { generation_id: 'standalone-1', code: 'standalone source' }, encrypt: false
     )
-    exchange = double('native exchange', name: 'codegen')
+    channel = double('native channel', using_publisher_confirmations?: false)
+    exchange = double('native exchange', name: 'codegen', type: :topic, channel: channel)
     allow(message).to receive(:exchange).and_return(exchange)
     expect(exchange).to receive(:publish) do |body, **wire|
       expect(Legion::JSON.load(body)).to include(generation_id: 'standalone-1', runner_code: 'standalone source')
