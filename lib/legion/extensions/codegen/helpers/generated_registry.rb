@@ -33,6 +33,12 @@ module Legion
 
             owner = Legion::Extensions::Developer::Helpers::ProjectRequest
             context = Thread.current[:legion_context] || {}
+            # Developer >= 0.1.12 optionally owns separate LOCAL custody. Use its
+            # native context classification; a failed read never changes owners.
+            if defined?(Legion::Extensions::Developer::Helpers::LocalProjectRequest) &&
+               Legion::Extensions::Developer::Helpers::LocalProjectRequest.local_candidate?(task_context: context)
+              owner = Legion::Extensions::Developer::Helpers::LocalProjectRequest
+            end
             effect = owner.effect(scope_ref: generation[:scope_ref], operation_id: generation[:operation_id], task_context: context)
             return unknown unless effect[:success] == true && %i[completed refused].include?(effect[:state])
 

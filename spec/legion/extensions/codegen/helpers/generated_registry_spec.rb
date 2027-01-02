@@ -165,6 +165,50 @@ RSpec.describe 'Developer receipt reconciliation' do
     expect(registry.load_on_boot).to eq(0)
   end
 
+  context 'with optional Developer LOCAL custody' do
+    let(:native_context) { { task_id: 21, principal_source: :process, principal_id: 'owner-1', principal_type: :human } }
+    let(:local_owner) { double('LocalProjectRequest') }
+
+    around do |example|
+      previous = Thread.current[:legion_context]
+      Thread.current[:legion_context] = native_context
+      example.run
+    ensure
+      Thread.current[:legion_context] = previous
+    end
+
+    before do
+      stub_const('Legion::Extensions::Developer::Helpers::LocalProjectRequest', local_owner)
+      allow(local_owner).to receive(:local_candidate?).with(task_context: native_context).and_return(true)
+    end
+
+    it 'reads the original LOCAL receipt and all material under the unchanged native context' do
+      local_receipt = receipt.merge(payload: receipt[:payload].merge(request: request, effect: { kind: 'material', identity: 'receipt-1', task_id: 12 }))
+      expect(owner).not_to receive(:effect)
+      expect(local_owner).to receive(:effect).with(scope_ref: 'scope-1', operation_id: 'result-1', task_context: native_context)
+                                             .and_return(success: true, state: :completed, receipt: local_receipt)
+      { 'input-1' => bytes, 'receipt-1' => result_bytes, 'candidate-1' => candidate_bytes }.each do |reference, material|
+        expect(local_owner).to receive(:read_material).with(hash_including(reference: reference, task_context: native_context))
+                                                      .and_return(success: true, material: material)
+      end
+      result = Legion::Extensions::Codegen::Runners::FromGap.generate(**identity)
+      expect(result).to include(identity.merge(candidate_identity).merge(action: :receipt_reconciled, activated: false))
+    end
+
+    it 'keeps a refused LOCAL read unknown without trying fleet custody' do
+      expect(local_owner).to receive(:effect).and_return(success: false, reason: :local_owner_unavailable)
+      expect(owner).not_to receive(:effect)
+      expect(registry.reconcile(generation: identity)).to include(success: false, reason: :unknown_identity)
+    end
+
+    it 'retains fleet custody when the native owner classifies the invocation as fleet' do
+      native_context[:tenant_id] = 'tenant-1'
+      allow(local_owner).to receive(:local_candidate?).with(task_context: native_context).and_return(false)
+      expect(local_owner).not_to receive(:effect)
+      expect(registry.reconcile(generation: identity)).to include(action: :receipt_reconciled, activated: false)
+    end
+  end
+
   it 'retains the original binding and verdict across named local-store reopen and reconnect' do
     local = Legion::Data::Local
     raise 'local store must start disconnected' if local.connected?

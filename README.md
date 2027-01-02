@@ -35,6 +35,11 @@ Codegen reads `ProjectRequest.effect` and the immutable assignment, result and
 candidate through `ProjectRequest.read_material` under the current native task
 context. It verifies the completed effect's acknowledgement, declared result
 output, exact material bytes/digests, candidate manifest and request lineage.
+When Developer's optional LOCAL custody is installed (0.1.12 or later), its
+`LocalProjectRequest.local_candidate?` selects `LocalProjectRequest.effect` and
+`read_material` using that same native context. Fleet work keeps `ProjectRequest`.
+A failed LOCAL read never retries through fleet custody; event fields cannot
+supply an owner or task context.
 A verified match retains `success: false, reason: :shared_construction_required`
 and adds `action: :receipt_reconciled, activated: false` with the original
 references and verified candidate identity.

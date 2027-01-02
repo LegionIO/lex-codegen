@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.30] - 2027-01-01
+
+### Fixed
+
+- Reconcile existing Developer LOCAL result receipts through its optional LOCAL custody owner using the unchanged native task context. Preserve fleet custody and all assignment, result and candidate identity checks; a failed LOCAL read never retries through fleet custody.
+
 ## [0.2.29] - 2027-01-01
 
 ### Changed
